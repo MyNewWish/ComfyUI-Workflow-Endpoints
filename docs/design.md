@@ -1,6 +1,6 @@
 # Workflow Endpoints: design
 
-Status: agreed in outline on 2026-12-29. No code yet.
+Status: agreed in outline on 2026-12-29. Stage 0, the conversion prototype, passed the same day. No production code yet.
 
 ## 1. Goal
 
@@ -109,9 +109,16 @@ On a 16 GB card with 64 GB of RAM, that is about 13.6 GB and 54 GB.
 
 ### Conversion
 
-Our page uses ComfyUI's own frontend converter, through a hidden ComfyUI frame or a hand-off to the open ComfyUI tab. The prototype decides which (section 14). The converted graph is saved on the server, so the browser isn't needed afterwards.
+Our page loads ComfyUI in a hidden frame, loads the template into that frame's editor, and calls ComfyUI's own `app.graphToPrompt()`. The converted graph is saved on the server, so the browser isn't needed afterwards.
 
-If neither works reliably, the fallback is a server-side converter. An existing community node, `comfyui-workflow-to-api-converter-endpoint`, is a candidate to review.
+A prototype confirmed this on 2026-12-29: all 224 eligible templates converted, and three generated real output. Details are in `prototype/README.md` on the `prototype/browser-conversion` branch. Rules it established:
+
+- Convert through the frame's editor, never a detached graph, which silently drops subgraph contents.
+- Block storage writes inside the frame, so templates don't appear as drafts in the user's ComfyUI tabs.
+- Treat a graph as valid only if ComfyUI reports it valid **and** `node_errors` is empty.
+- Expect an occasional broken template. `video_ltx2_i2v_lora` has a missing link in the installed package; show the error and block Expose.
+
+If a future frontend breaks this, the fallback is a server-side converter. An existing community node, `comfyui-workflow-to-api-converter-endpoint`, is a candidate to review.
 
 ### Mapping
 
@@ -248,7 +255,7 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 
 | Stage | Contents | Done when |
 |---|---|---|
-| 0. Prototype | Browser conversion | Converted graphs run in ComfyUI for templates with and without subgraphs |
+| 0. Prototype (done) | Browser conversion | Converted graphs run in ComfyUI for templates with and without subgraphs |
 | 1. Core | Template list, GPU check, downloads, Expose, REST API, Test tab | Five templates work end to end: text-to-image, image edit, image-to-video, music and 3D |
 | 2. AI access | MCP, AI guides, History with regenerate | Claude and Codex can each complete a job using only the guide or MCP |
 | 3. Breadth | Custom workflows, remaining official templates | An uploaded workflow with an installed custom node works end to end |
@@ -259,7 +266,7 @@ Job records are stored from stage 1; the History tab arrives in stage 2.
 
 | Risk | Response |
 |---|---|
-| Browser conversion depends on frontend internals that may change | Prototype first; keep it behind one small module; server-side fallback |
+| Browser conversion depends on frontend internals that may change | Prototype passed on frontend 1.61.13; keep it behind one small module; server-side fallback |
 | GPU estimates are wrong for some models | User override, known rules, and measured test runs |
 | Pre-filled mappings are wrong for unusual templates | User confirmation and a test run |
 | Hand-written MCP drifts from the spec | Support a small subset and test with real clients |
