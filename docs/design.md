@@ -1,0 +1,270 @@
+# Workflow Endpoints: design
+
+Status: agreed in outline on 2026-12-29. No code yet.
+
+## 1. Goal
+
+Give ComfyUI users a simple way to install and manage official templates, and to call them, or their own workflows, through a REST API and MCP.
+
+### Not in v1
+
+- Paid API-node templates, and official templates that need custom nodes
+- Installing custom nodes
+- OpenAI-style endpoints (`/workflow-endpoints/v1/images/generations`); the prefix leaves room for them
+- MCP over stdio
+- Fetching reference files from remote URLs
+- Downloads from anywhere other than Hugging Face
+
+## 2. Constraints
+
+- **Runs inside ComfyUI.** It uses ComfyUI's process, port, queue and model folders. If ComfyUI is down, the API and MCP are down.
+- **No new Python dependencies.** Only the standard library and packages ComfyUI already requires, such as `aiohttp` and `pydantic`.
+- **ComfyUI 0.47 or later.**
+- **Independent of `comfy-gateway`.** Proven logic may be ported, but there is no runtime link.
+
+### Names
+
+| Where | Value |
+|---|---|
+| Repo | `ComfyUI-Workflow-Endpoints` |
+| Registry ID | `workflow-endpoints` |
+| Display name | Workflow Endpoints |
+| URL prefix | `/workflow-endpoints` (fixed in code, not derived from the folder name) |
+
+## 3. Terms
+
+- **Template**: an official workflow from the installed `comfyui-workflow-templates` package.
+- **Custom workflow**: an API-format workflow uploaded by the user.
+- **Endpoint**: a template or custom workflow that has been exposed. It holds a frozen API-format graph and a mapping.
+- **Mapping**: which node inputs each public parameter writes to, and which nodes produce the results.
+- **Task**: what an endpoint does, such as `text-to-image`.
+- **Job**: one run of an endpoint.
+
+## 4. Facts the design rests on
+
+Checked on 2026-12-29 against ComfyUI 0.47.0 with templates package 0.11.126, except where noted.
+
+- The live template index lists 903 templates. About 239 are open source, local and need no custom nodes.
+- 224 such templates are in the installed package. 219 of them declare models, and every declared model is a `.safetensors` file on Hugging Face. Only 3 templates include a hash.
+- Templates are stored as editor graphs, and 180 of the 224 use subgraphs. ComfyUI's `/prompt` needs API format. No converter was found in the ComfyUI server; the frontend does this conversion.
+- The live index gives input and output node IDs for many templates, but 96 of the 239 list no outputs.
+- 33 of the 224 have several media output nodes, and 59 have no standard text-encoder node. Detection therefore needs user confirmation.
+- ComfyUI's job history is in memory and is lost on restart.
+- ComfyUI also serves each custom-node route under `/api`, so our routes will exist there too.
+
+| Output | Templates | Typical inputs |
+|---|---|---|
+| Image | 139 | 58 need no media; most others take 1-2 images |
+| Video | 54 | none, 1-6 images, video, or audio and image |
+| Audio | 12 | 11 need no media, 1 takes audio |
+| 3D | 10 | image, video or 3D |
+| Text | 5 | image, audio, video or none |
+| Mixed or unclear | 4 | video or image |
+
+## 5. Main flows
+
+### Official template
+
+1. **Browse.** List eligible templates with category, download size, GPU level and install state.
+2. **Install.** Download missing models, or let the user place the files themselves. The next step opens once every required model is found.
+3. **Expose.** The browser converts the template to API format, and the user confirms the pre-filled mapping.
+4. **Test.** Recommended, not required.
+5. **Use** through REST or MCP.
+
+### Custom workflow
+
+1. **Upload** an API-format JSON file. An editor-format file is rejected with instructions for exporting the API format.
+2. **Check** nodes and models.
+3. **Confirm** the mapping, then test and use it as above.
+
+## 6. Models
+
+### Downloads
+
+- Sources are the URLs embedded in the template, limited to Hugging Face and `.safetensors`.
+- A template that needs any other file type can't be installed by us. The reason is shown. If the user supplies the files, they can continue.
+- Files download to a temporary name and are moved into place only after checks pass: size, safetensors header, and SHA-256 when Hugging Face provides one.
+- Free disk space is checked first. Interrupted downloads resume. One download runs at a time by default.
+- A file shared by several templates is downloaded once.
+- The target folder must resolve inside a model folder ComfyUI knows about.
+- `HF_TOKEN` is read from the environment and never stored. It is sent only to Hugging Face, not to hosts it redirects to. Gated models link to their licence page.
+
+### GPU fit
+
+The check compares the largest single model file with the machine, because ComfyUI loads models in turn and can offload to system RAM. File size already reflects precision (bf16, fp8, int8).
+
+| Level | Starting rule | Effect |
+|---|---|---|
+| Fits | up to 85% of VRAM | allowed |
+| Slow | up to VRAM + 60% of system RAM | allowed with a warning |
+| Blocked | above that, or a known rule says no | download and Expose blocked; the user can override |
+
+On a 16 GB card with 64 GB of RAM, that is about 13.6 GB and 54 GB.
+
+- These numbers are estimates to tune with real runs. They ignore resolution and video length, which also use VRAM.
+- Known rules live in one JSON file, for exceptions such as a GPU that lacks support for a format.
+- A successful test run replaces the estimate with "works here" and the measured time.
+
+## 7. Exposing
+
+### Conversion
+
+Our page uses ComfyUI's own frontend converter, through a hidden ComfyUI frame or a hand-off to the open ComfyUI tab. The prototype decides which (section 14). The converted graph is saved on the server, so the browser isn't needed afterwards.
+
+If neither works reliably, the fallback is a server-side converter. An existing community node, `comfyui-workflow-to-api-converter-endpoint`, is a candidate to review.
+
+### Mapping
+
+The mapping is pre-filled from the template index, node types, titles and links. For each parameter the user sees candidate nodes with title, ID and current value. They can:
+
+- choose the node and the output nodes
+- rename or hide parameters
+- set defaults and limits
+- add notes for AI tools
+
+Validation confirms that every mapped node and input exists and that value types match.
+
+### Optional references
+
+When a caller leaves out an optional reference, its loader node is removed, along with links into optional inputs. If removal would break a required input or an output, that reference is marked required. The template's sample file is never used silently.
+
+### Updates
+
+An exposed graph is frozen. When the installed template changes, the UI shows "Update available". On re-expose, mappings carry over where nodes still match, and the rest are flagged for review.
+
+## 8. Custom workflows
+
+- The default name is `custom_<file name>`, limited to lowercase letters, digits, `_` and `-`.
+- If the name is taken, `_v2`, `_v3` and so on is added. Each is a separate endpoint. Uploading an identical file is reported instead of duplicated.
+- "Replace workflow" changes an endpoint in place.
+- The user can rename the part after `custom_`. The prefix always stays, so names can't clash with official templates. The old name stops working, after a warning.
+- Each endpoint has a permanent internal ID, so history survives renames.
+- Missing nodes or models are listed and block Expose. Users can paste a Hugging Face `.safetensors` link to download a missing model.
+- Custom nodes that are already installed are allowed.
+- Non-safetensors models the user already has are allowed with a warning, because such files can run code when loaded.
+
+## 9. Shared interface
+
+**Tasks:** `text-to-image`, `image-to-image`, `text-to-video`, `image-to-video`, `video-to-video`, `text-to-audio`, `audio-to-audio`, `to-3d`, `to-text`. Music, speech and sound effects are tags. The user can correct the detected task.
+
+| Group | Parameters |
+|---|---|
+| Text | `prompt`, `negative_prompt`, `lyrics` |
+| Size and time | `width`, `height`, `duration` (seconds), `fps` |
+| Sampling | `seed`, `steps`, `cfg` |
+| References | `images[]`, `videos[]`, `audios[]`, `mask`, `model_3d` |
+| Anything else | `extra` object, defined per endpoint |
+
+- An endpoint accepts only the parameters it supports. Unknown parameters return an error rather than being ignored.
+- `duration` is converted to the frame count the model accepts.
+- If `seed` is left out, a random one is used and recorded.
+
+## 10. REST API
+
+All paths start with `/workflow-endpoints`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /v1/openapi.json` | OpenAPI spec, generated from the current endpoints |
+| `GET /v1/templates` | List exposed endpoints, both official and custom |
+| `GET /v1/templates/{id}` | Parameters, limits and defaults |
+| `GET /v1/templates/{id}/guide.md` | AI guide |
+| `POST /v1/templates/{id}/jobs` | Run an endpoint |
+| `POST /v1/tasks/{task}/jobs` | Run the default endpoint for a task |
+| `POST /v1/files` | Upload a reference file |
+| `GET /v1/jobs`, `GET /v1/jobs/{id}` | History; status and results |
+| `POST /v1/jobs/{id}/cancel` | Cancel |
+| `POST /v1/jobs/{id}/regenerate` | Run again, with optional changes |
+| `GET /v1/jobs/{id}/outputs/{n}` | Download a result |
+
+In these paths `{id}` for a template is its public name.
+
+- Submitting returns a job ID immediately. `?wait=60` waits up to that many seconds, then returns the current state.
+- Job status is `queued`, `running`, `succeeded`, `failed` or `cancelled`.
+- A reference is an uploaded file ID, base64 data, or an output of an earlier job.
+- Errors share one shape: `code`, `message` and, where relevant, `param`.
+
+Example request, for an endpoint that supports these parameters:
+
+```json
+{
+  "prompt": "a red bicycle in the rain",
+  "width": 1024,
+  "height": 1024,
+  "images": [{ "file_id": "f_123" }],
+  "extra": {}
+}
+```
+
+The management page uses separate routes under `/workflow-endpoints/admin/`, which are not part of the public API.
+
+## 11. MCP
+
+- Streamable HTTP at `/workflow-endpoints/mcp`, written on `aiohttp` because ComfyUI ships no MCP library.
+- Five tools: `list_templates`, `describe_template`, `run_template`, `get_job`, `cancel_job`. The agent's context stays small however many endpoints exist.
+- `describe_template` returns the same content as the AI guide.
+- Results contain a file URL, plus an inline preview for images.
+
+## 12. AI guides
+
+Guides are generated from the mapping, so they stay current.
+
+- `/workflow-endpoints/llms.txt`: auth, job flow, file uploads and the list of endpoints.
+- `guide.md` for each endpoint: required and optional parameters, limits, defaults, the user's notes, and curl, Python and JavaScript examples.
+- **Copy for AI** copies a guide with the correct base URL and a placeholder in place of the API key.
+
+## 13. UI, storage and security
+
+### UI
+
+One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain JavaScript with no build step.
+
+| Tab | Purpose |
+|---|---|
+| Templates | Browse, GPU level, download, expose; upload a custom workflow |
+| Exposed | Edit mapping, rename, set task default, Copy for AI, remove |
+| Test | A form generated from the mapping, with results |
+| History | Past jobs, inputs, results, regenerate |
+
+### Storage
+
+- Data lives in ComfyUI's user directory, not in the custom node folder, so reinstalling keeps it.
+- SQLite, through Python's `sqlite3`, holds endpoints and history.
+- History covers jobs made through our API, MCP and Test tab: parameters, seed, status, timing and output paths.
+
+### Deleting
+
+- Endpoints, history entries and model files are deleted separately.
+- Deleting a model shows its size and the exposed endpoints that need it, and asks for confirmation.
+- Deleting a history entry keeps the output file unless the user chooses otherwise.
+
+### Security
+
+- Network access follows ComfyUI's `--listen` setting.
+- An optional API key protects our API, MCP and admin routes, including their `/api` copies. It does **not** protect ComfyUI's own routes, such as `/prompt`, and the UI says so.
+- Uploaded files are checked for type and size, and stored under generated names.
+
+## 14. Build order
+
+| Stage | Contents | Done when |
+|---|---|---|
+| 0. Prototype | Browser conversion | Converted graphs run in ComfyUI for templates with and without subgraphs |
+| 1. Core | Template list, GPU check, downloads, Expose, REST API, Test tab | Five templates work end to end: text-to-image, image edit, image-to-video, music and 3D |
+| 2. AI access | MCP, AI guides, History with regenerate | Claude and Codex can each complete a job using only the guide or MCP |
+| 3. Breadth | Custom workflows, remaining official templates | An uploaded workflow with an installed custom node works end to end |
+
+Job records are stored from stage 1; the History tab arrives in stage 2.
+
+## 15. Risks
+
+| Risk | Response |
+|---|---|
+| Browser conversion depends on frontend internals that may change | Prototype first; keep it behind one small module; server-side fallback |
+| GPU estimates are wrong for some models | User override, known rules, and measured test runs |
+| Pre-filled mappings are wrong for unusual templates | User confirmation and a test run |
+| Hand-written MCP drifts from the spec | Support a small subset and test with real clients |
+
+## 16. Still to decide
+
+- The licence. Any code reused from `ComfyUI-Workflow-Models-Downloader` is MIT and needs attribution.
+- The Registry publisher ID, needed only when publishing.
