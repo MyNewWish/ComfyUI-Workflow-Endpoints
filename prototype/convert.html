@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>PROTOTYPE: browser conversion</title>
+<h1>PROTOTYPE: browser conversion</h1><p id="s">Loading ComfyUI frame...</p><pre id="log"></pre>
+<iframe id="f" src="/" style="position:absolute;left:-5000px;width:1200px;height:800px"></iframe>
+<script>
+const say=t=>s.textContent=t, sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const limit=(p,ms)=>Promise.race([p,sleep(ms).then(()=>{throw Error('timeout')})]);
+const copy=o=>JSON.parse(JSON.stringify(o));
+const storage=()=>{const o={};for(const st of ['localStorage','sessionStorage'])for(let i=0;i<window[st].length;i++){const k=window[st].key(i);o[st+':'+k]=window[st].getItem(k).length}return o};
+const post=(u,b)=>fetch('/workflow-endpoints/prototype/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+async function detached(w,j){            // B: never touches the open editor
+  const G=w.app.rootGraph.constructor, g=new G(); g.configure(copy(j));
+  return (await limit(w.app.graphToPrompt(g),20000)).output;
+}
+async function editor(w,j){              // A: load into the hidden editor
+  await limit(w.app.loadGraphData(copy(j),true,false),30000);
+  return (await limit(w.app.graphToPrompt(),20000)).output;
+}
+(async()=>{
+  const out={ready:null,results:[]}; const t0=performance.now();
+  try{
+    let w; for(let i=0;i<240;i++){w=f.contentWindow; if(w.app?.rootGraph&&Object.keys(w.LiteGraph?.registered_node_types??{}).length>300)break; await sleep(500)}
+    await sleep(3000); out.ready=Math.round(performance.now()-t0); out.types=Object.keys(w.LiteGraph.registered_node_types).length;
+    const idx=await (await fetch('/templates/index.json')).json();
+    let list=idx.flatMap(c=>c.templates).filter(x=>x.openSource===true&&!x.name.startsWith('api_')&&!x.requiresCustomNodes).map(x=>x.name);
+    list=[...new Set(list)]; const n=new URLSearchParams(location.search).get('n'); if(n)list=list.slice(0,+n);
+    // Guard: this frame has its own Storage.prototype, so the user's tabs are unaffected.
+    if(!new URLSearchParams(location.search).has('noguard')){w.Storage.prototype.setItem=()=>{};w.Storage.prototype.removeItem=()=>{}}
+    out.writes=[]; const of=w.fetch; w.fetch=(u,o)=>{const m=(o?.method||u?.method||'GET').toUpperCase(); if(m!=='GET'&&m!=='HEAD')out.writes.push(m+' '+(u?.url||u)); return of.call(w,u,o)};
+    out.before=storage();
+    for(const method of (new URLSearchParams(location.search).get('m')||'editor').split(',')){
+      for(const [i,name] of list.entries()){
+        const r={name,method}; out.results.push(r); const t=performance.now();
+        try{
+          const j=await (await fetch('/templates/'+name+'.json')).json();
+          r.subgraphs=j.definitions?.subgraphs?.length??0;
+          r.prompt=await (method==='detached'?detached:editor)(w,j);
+          r.ms=Math.round(performance.now()-t); r.v=await post('validate',{prompt:r.prompt});
+        }catch(e){r.fail=String(e?.stack||e).slice(0,500)}
+        say(`${method} ${i+1}/${list.length} ${name}`);
+      }
+      out['after_'+method]=storage(); out['heap_'+method]=performance.memory?.usedJSHeapSize;
+    }
+  }catch(e){out.fatal=String(e?.stack||e)}
+  await post('save',out); say('DONE '+(out.fatal??'')); log.textContent=JSON.stringify(out.results.filter(r=>r.fail).slice(0,20),null,1);
+})();
+</script>
