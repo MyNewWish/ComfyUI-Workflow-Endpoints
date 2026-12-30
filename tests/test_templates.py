@@ -1,0 +1,154 @@
+from aiohttp import web
+from aiohttp.test_utils import AioHTTPTestCase
+
+from tests.fakes import FakeHost, model, node
+from workflow_endpoints.http import add_routes
+
+
+class TemplatesTest(AioHTTPTestCase):
+    async def get_application(self):
+        self.host = FakeHost()
+        routes = web.RouteTableDef()
+        add_routes(routes, self.host)
+        app = web.Application()
+        app.add_routes(routes)
+        return app
+
+    async def templates(self, **query):
+        response = await self.client.get("/workflow-endpoints/admin/templates", params=query)
+        self.assertEqual(response.status, 200)
+        return (await response.json())["templates"]
+
+    async def names(self, **query):
+        return [t["name"] for t in await self.templates(**query)]
+
+    async def test_lists_a_library_template_with_its_details(self):
+        self.host.add_template(
+            "tiny_image", category="Image", title="Tiny Image", description="Makes a tiny image.", size=2048
+        )
+        self.host.assets.add("tiny_image-1.webp")
+
+        self.assertEqual(
+            await self.templates(),
+            [
+                {
+                    "name": "tiny_image",
+                    "source": "library",
+                    "title": "Tiny Image",
+                    "description": "Makes a tiny image.",
+                    "category": "Image",
+                    "size_bytes": 2048,
+                    "thumbnail": "/templates/tiny_image-1.webp",
+                    "state": "ready",
+                    "models": [],
+                }
+            ],
+        )
+
+    async def test_lists_only_open_source_templates_without_custom_nodes(self):
+        self.host.add_template("open")
+        self.host.add_template("closed", openSource=False)
+        self.host.add_template("unstated", openSource=None)
+        self.host.add_template("api_paid")
+        self.host.add_template("needs_nodes", requiresCustomNodes=["some-node-pack"])
+
+        self.assertEqual(await self.names(), ["open"])
+
+    async def test_unknown_size_and_missing_thumbnail_are_null(self):
+        self.host.add_template("no_size")
+        self.host.add_template("zero_size", size=0)
+
+        for template in await self.templates():
+            self.assertIsNone(template["size_bytes"])
+            self.assertIsNone(template["thumbnail"])
+
+    async def test_an_audio_preview_is_not_offered_as_a_thumbnail(self):
+        self.host.add_template("song", mediaSubtype="mp3")
+        self.host.assets.add("song-1.mp3")
+
+        self.assertIsNone((await self.templates())[0]["thumbnail"])
+
+    async def test_a_template_that_cannot_be_read_does_not_hide_the_others(self):
+        self.host.add_template("broken")
+        self.host.add_template("fine")
+        del self.host.workflows["broken"]
+
+        with self.assertLogs("workflow_endpoints", "WARNING"):
+            self.assertEqual(await self.names(), ["fine"])
+
+    async def test_missing_templates_package_is_reported(self):
+        self.host.library_missing = True
+
+        with self.assertLogs("workflow_endpoints", "ERROR"):
+            response = await self.client.get("/workflow-endpoints/admin/templates")
+
+        self.assertEqual(response.status, 503)
+        self.assertEqual((await response.json())["code"], "library_unavailable")
+
+    async def test_state_follows_the_installed_models(self):
+        self.host.add_template("two_models", node(1, models=[model("a.safetensors")]), node(2, models=[model("b.safetensors", "vae")]))
+
+        self.assertEqual((await self.templates())[0]["state"], "not_installed")
+
+        self.host.models.add(("checkpoints", "a.safetensors"))
+        template = (await self.templates())[0]
+        self.assertEqual(template["state"], "partly_installed")
+        self.assertEqual(
+            template["models"],
+            [
+                {"name": "a.safetensors", "directory": "checkpoints", "installed": True},
+                {"name": "b.safetensors", "directory": "vae", "installed": False},
+            ],
+        )
+
+        self.host.models.add(("vae", "b.safetensors"))
+        self.assertEqual((await self.templates())[0]["state"], "ready")
+
+    async def test_a_model_used_twice_is_listed_once(self):
+        self.host.add_template("same_twice", node(1, models=[model("a.safetensors")]), node(2, models=[model("a.safetensors")]))
+
+        self.assertEqual(len((await self.templates())[0]["models"]), 1)
+
+    async def test_models_inside_nested_subgraphs_are_required(self):
+        inner = {"id": "inner", "nodes": [node(1, models=[model("deep.safetensors")])]}
+        outer = {"id": "outer", "nodes": [node(1, "inner")]}
+        self.host.add_template("nested", node(1, "outer"), subgraphs=[outer, inner])
+
+        self.assertEqual([m["name"] for m in (await self.templates())[0]["models"]], ["deep.safetensors"])
+
+    async def test_models_that_will_not_run_are_not_required(self):
+        muted, bypassed = 2, 4
+        unused = {"id": "unused", "nodes": [node(1, models=[model("unused.safetensors")])]}
+        skipped = {"id": "skipped", "nodes": [node(1, models=[model("skipped.safetensors")])]}
+        self.host.add_template(
+            "optional_parts",
+            node(1, models=[model("needed.safetensors")]),
+            node(2, models=[model("muted.safetensors")], mode=muted),
+            node(3, "skipped", mode=bypassed),
+            subgraphs=[unused, skipped],
+        )
+
+        self.assertEqual([m["name"] for m in (await self.templates())[0]["models"]], ["needed.safetensors"])
+
+    async def test_filters_by_category(self):
+        self.host.add_template("photo", category="Image")
+        self.host.add_template("clip", category="Video")
+
+        self.assertEqual(await self.names(category="Video"), ["clip"])
+
+    async def test_searches_title_and_name_ignoring_case(self):
+        self.host.add_template("image_fox", title="Red Animal")
+        self.host.add_template("image_dog", title="Brown Animal")
+
+        self.assertEqual(await self.names(search="red"), ["image_fox"])
+        self.assertEqual(await self.names(search=" DOG "), ["image_dog"])
+        self.assertEqual(await self.names(search="cat"), [])
+
+    async def test_offers_every_category_that_has_usable_templates(self):
+        self.host.add_template("photo", category="Image")
+        self.host.add_template("clip", category="Video")
+        self.host.add_template("paid", category="Paid", openSource=False)
+
+        response = await self.client.get("/workflow-endpoints/admin/templates", params={"category": "Video"})
+
+        self.assertEqual((await response.json())["categories"], ["Image", "Video"])

@@ -2,7 +2,7 @@
 
 Install ComfyUI's official templates, then call them from any app or AI agent.
 
-> **Status: design only.** There is no code yet. See the [design](docs/design.md).
+> **Status: early development.** You can browse templates and see which ones already have their models. Downloading, exposing and calling templates come next; see the [design](docs/design.md).
 
 A ComfyUI custom node that will:
 
@@ -12,3 +12,23 @@ A ComfyUI custom node that will:
 - provide one page to manage, test and review generations
 
 It runs inside ComfyUI and adds no Python dependencies.
+
+## Install
+
+You need ComfyUI 0.47 or later. In ComfyUI's `custom_nodes` folder, run:
+
+```
+git clone https://github.com/MyNewWish/ComfyUI-Workflow-Endpoints.git
+```
+
+Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/workflow-endpoints/` on ComfyUI's address.
+
+## Run the tests
+
+From this folder, using the Python environment ComfyUI runs in:
+
+```
+python -m unittest
+```
+
+The tests don't need ComfyUI running, a GPU, models or any extra package.

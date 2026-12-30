@@ -1,6 +1,6 @@
 # Workflow Endpoints: design
 
-Status: agreed in outline on 2026-12-29. Stage 0, the conversion prototype, passed the same day. No production code yet.
+Status: agreed in outline on 2026-12-29. Stage 0, the conversion prototype, passed the same day. Issue #2 (browse templates) was the first production code.
 
 ## 1. Goal
 
