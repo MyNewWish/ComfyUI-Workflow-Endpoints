@@ -38,6 +38,7 @@ class FakeHuggingFace:
         self.hub_tokens = []  # Authorization of each request to Hugging Face itself
         self.drops = 0  # how many times the connection is cut half-way
         self.ranges = True
+        self.garbled = False  # answers with something that isn't HTTP
         self.gated = {}  # name: token that opens it
         hub, cdn = web.Application(), web.Application()
         hub.router.add_get("/maker/repo/resolve/main/{name}", self._redirect)
@@ -58,6 +59,9 @@ class FakeHuggingFace:
         name = request.match_info["name"]
         token = request.headers.get("Authorization")
         self.hub_tokens.append(token)
+        if self.garbled:
+            request.transport.write(b"nonsense\r\n\r\n")
+            request.transport.close()
         if name in self.gated and token != f"Bearer {self.gated[name]}":
             raise web.HTTPForbidden() if token else web.HTTPUnauthorized()
         if name not in self.files:
@@ -321,6 +325,21 @@ class DownloadsTest(RouteTestCase):
 
         self.assertEqual((self.host.model_folder("checkpoints") / "a.safetensors").read_bytes(), safetensors())
 
+    async def test_starting_again_counts_the_space_of_the_unfinished_file(self):
+        self.add("big", model("a.safetensors"))
+        content = safetensors(3_000_000)
+        self.remote.files = {"a.safetensors": content}
+        self.remote.drops, self.remote.ranges = 1, False
+        folder = self.host.model_folder("checkpoints")
+        usage = namedtuple("usage", "total used free")
+
+        def disk_usage(_):
+            return usage(0, 0, 3_500_000 - sum(f.stat().st_size for f in folder.iterdir()))
+
+        with mock.patch.object(shutil, "disk_usage", disk_usage):
+            await self.download("big")
+            await self.until("a.safetensors", "done")
+
     async def test_retries_are_limited_when_nothing_arrives(self):
         self.add("big", model("a.safetensors"))
         self.remote.files = {"a.safetensors": safetensors()}
@@ -355,6 +374,18 @@ class DownloadsTest(RouteTestCase):
 
         self.assertEqual(self.remote.hub_tokens, ["Bearer hf_secret"])
         self.assertEqual(self.remote.cdn_requests, [(None, None)])
+
+    async def test_a_token_is_not_logged_when_the_answer_is_garbled(self):
+        os.environ["HF_TOKEN"] = "hf_secret"
+        self.add("one", model("a.safetensors"))
+        self.remote.garbled = True
+
+        with self.assertLogs("workflow_endpoints", "DEBUG") as logs:
+            await self.download("one")
+            failed = await self.until("a.safetensors", "failed")
+
+        self.assertEqual(self.remote.hub_tokens, ["Bearer hf_secret"] * 4)
+        self.assertNotIn("hf_secret", str(logs.output) + str(failed))
 
     async def test_a_gated_file_without_access_says_what_to_do(self):
         self.add("gated", model("a.safetensors"))

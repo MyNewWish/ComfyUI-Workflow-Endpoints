@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import aiohttp
 from yarl import URL
 
-from .errors import Refused
+from .errors import Refused, explain
 
 log = logging.getLogger("workflow_endpoints")
 
@@ -121,7 +121,7 @@ class Downloads:
                 item["state"] = "failed"
                 item["error"] = _reason(error)
                 item["link"] = getattr(error, "link", None)
-                log.warning("Download of %a failed: %a", item["name"], error)
+                log.warning("Download of %a failed: %a", item["name"], explain(error))
 
     def _target(self, item):
         return self._host.model_folder(item["directory"]) / item["name"]
@@ -161,7 +161,7 @@ class Downloads:
                     failures, furthest = 0, item["received"]
                 if failures >= len(RETRY_DELAYS):
                     raise
-                log.info("Download of %a was interrupted and will continue: %a", item["name"], error)
+                log.info("Download of %a was interrupted and will continue: %a", item["name"], explain(error))
                 await asyncio.sleep(RETRY_DELAYS[failures])
                 failures += 1
 
@@ -191,7 +191,9 @@ class Downloads:
                         raise _failure(response.status, at_hugging_face, item["url"])
                     else:
                         if response.status == 200:
-                            start, digest = 0, hashlib.sha256()  # the whole file, even if only the rest was asked for
+                            # The whole file, even if only the rest was asked for.
+                            start, digest = 0, hashlib.sha256()
+                            _discard_partials(target)
                         elif not response.headers.get("Content-Range", "").startswith(f"bytes {start}-"):
                             _discard_partials(target)
                             raise _Temporary("The server sent another part of the file than was asked for.")
@@ -266,7 +268,7 @@ def _discard_partials(target, keep=None):
             try:
                 path.unlink()
             except OSError as error:  # in use by another program; the next download tries again
-                log.warning("Can't delete %a: %a", str(path), error)
+                log.warning("Can't delete %a: %a", str(path), explain(error))
 
 
 def _check_space(target, size, received):

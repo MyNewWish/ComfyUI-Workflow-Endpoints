@@ -4,28 +4,36 @@ import asyncio
 import logging
 import random
 import uuid
+from dataclasses import dataclass, field
 
 from .endpoints import describe_errors
-from .errors import Refused
+from .errors import Refused, explain
 from .mapping import PARAMETERS, apply, is_type
-from .store import now
+from .store import UNFINISHED, now
 
 log = logging.getLogger("workflow_endpoints")
 
-UNFINISHED = ("queued", "running")
 _CHECK_EVERY = 0.25  # seconds
 _MAX_SEED = 2**31 - 1  # accepted by every node, and exact in JavaScript
+
+
+@dataclass
+class _Run:
+    """A job that hasn't ended."""
+
+    status: str = "queued"  # as last saved
+    cancelled: bool = False
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class Jobs:
     def __init__(self, host, store):
         self._host = host
         self._store = store
-        self._statuses = {}  # last saved status of each unfinished job, by ID
-        self._ended = {}  # an event per unfinished job, by ID
+        self._runs = {}  # by job ID
         self._watcher = None
         error = {"code": "comfyui_restarted", "message": "ComfyUI stopped before this job finished."}
-        store.end_unfinished_jobs(UNFINISHED, status="failed", error=error, finished_at=now())
+        store.update_unfinished_jobs(status="failed", error=error, finished_at=now())
 
     async def submit(self, endpoint_name, given):
         endpoint = await asyncio.to_thread(self._store.endpoint, endpoint_name)
@@ -64,9 +72,9 @@ class Jobs:
 
     async def wait(self, job_id, seconds):
         """The job once it has ended, or as it is after this many seconds."""
-        if job_id in self._ended:
+        if job_id in self._runs:
             try:
-                await asyncio.wait_for(self._ended[job_id].wait(), seconds)
+                await asyncio.wait_for(self._runs[job_id].ended.wait(), seconds)
             except asyncio.TimeoutError:
                 pass
         return await self.get(job_id)
@@ -74,8 +82,8 @@ class Jobs:
     async def cancel(self, job_id):
         """A running job stops at its next step, so it can still be running afterwards."""
         await self.get(job_id)
-        if job_id in self._statuses:
-            self._host.cancel_job(job_id)
+        if job_id in self._runs:
+            self._runs[job_id].cancelled = True
             await self._check(job_id)
         return await self.get(job_id)
 
@@ -91,28 +99,30 @@ class Jobs:
         return file, path
 
     def _follow(self, job_id):
-        self._statuses[job_id] = "queued"
-        self._ended[job_id] = asyncio.Event()
+        self._runs[job_id] = _Run()
         if self._watcher is None or self._watcher.done():
             self._watcher = asyncio.create_task(self._watch())
 
     async def _watch(self):
-        while self._statuses:
-            for job_id in list(self._statuses):
+        while self._runs:
+            for job_id in list(self._runs):
                 try:
                     await self._check(job_id)
                 except Exception as error:
-                    log.warning("Can't update job %s: %a", job_id, error)  # tried again next time
+                    log.warning("Can't update job %s: %a", job_id, explain(error))  # tried again next time
             await asyncio.sleep(_CHECK_EVERY)
 
     async def _check(self, job_id):
         """Save what ComfyUI says about a job, if that is new."""
-        before = self._statuses.get(job_id)
-        if before is None:
+        run = self._runs.get(job_id)
+        if run is None:
             return
-        state = self._host.job_state(job_id) or _gone(before)
+        if run.cancelled:
+            # Repeated until the job ends, because ComfyUI forgets it if the job is just starting.
+            self._host.cancel_job(job_id)
+        state = self._host.job_state(job_id) or _gone(run)
         status = state["status"]
-        if status == before:
+        if status == run.status:
             return
         changes = {"status": status}
         if status not in UNFINISHED:
@@ -121,29 +131,17 @@ class Jobs:
             changes["error"] = {"code": "run_failed", "message": state["error"]}
         if status == "succeeded":
             changes["outputs"], changes["texts"] = await self._results(job_id, state["outputs"])
-        await asyncio.to_thread(self._store.update_job, job_id, UNFINISHED, **changes)
-        if status in UNFINISHED:
-            if job_id in self._statuses:
-                self._statuses[job_id] = status
-        elif job_id in self._ended:
-            del self._statuses[job_id]
-            self._ended.pop(job_id).set()
+        await asyncio.to_thread(self._store.update_job, job_id, **changes)
+        run.status = status
+        if status not in UNFINISHED:
+            self._runs.pop(job_id, None)
+            run.ended.set()
 
     async def _results(self, job_id, results):
         """The files and texts from the endpoint's selected output nodes."""
-        files, texts = [], []
-        for node_id in (await self.get(job_id))["output_nodes"]:
-            for name, items in results.get(node_id, {}).items():
-                if not isinstance(items, (list, tuple)):
-                    continue
-                files += [
-                    {"filename": i["filename"], "subfolder": i.get("subfolder") or "", "type": i.get("type") or "output"}
-                    for i in items
-                    if isinstance(i, dict) and i.get("filename")
-                ]
-                if name == "text":
-                    texts += [i for i in items if isinstance(i, str)]
-        return files, texts
+        nodes = (await self.get(job_id))["output_nodes"]
+        selected = [results[n] for n in nodes if n in results]
+        return [f for r in selected for f in r["files"]], [t for r in selected for t in r["texts"]]
 
 
 def _values(mapping, given):
@@ -172,8 +170,8 @@ def _refuse(errors, graph, mapping):
     raise Refused(422, "invalid_graph", f"ComfyUI can't run this endpoint. {describe_errors(errors, graph)}")
 
 
-def _gone(status):
+def _gone(run):
     """What happened to a job that ComfyUI has neither in its queue nor in its history."""
-    if status == "queued":
+    if run.status == "queued" or run.cancelled:
         return {"status": "cancelled"}
     return {"status": "failed", "error": "ComfyUI's history was cleared before the result was read."}

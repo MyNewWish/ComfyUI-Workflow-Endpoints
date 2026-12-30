@@ -56,7 +56,8 @@ class ComfyHost:
     def job_state(self, job_id):
         """How a queued graph is doing, or None if ComfyUI has no record of it.
 
-        {status}, with error if it failed and outputs, by node ID, if it succeeded.
+        {status}, with error if it failed. If it succeeded, with outputs: {files, texts}
+        by node ID, where each file is {filename, subfolder, type}.
         """
         queue = PromptServer.instance.prompt_queue
         # Checked before the history, because a job moves from here to there.
@@ -161,13 +162,29 @@ def _objections(validation):
     return found
 
 
+def _results(ui):
+    """The files and texts in what a node sent to ComfyUI's page."""
+    lists = {name: items for name, items in ui.items() if isinstance(items, (list, tuple))}
+    files = [
+        {"filename": i["filename"], "subfolder": i.get("subfolder") or "", "type": i.get("type") or "output"}
+        for items in lists.values()
+        for i in items
+        if isinstance(i, dict) and i.get("filename")
+    ]
+    # The older 3D preview sends a path in the output folder, then its camera.
+    for path in lists.get("result", ())[:1]:
+        if isinstance(path, str) and path:
+            files.append({"filename": Path(path).name, "subfolder": str(Path(path).parent), "type": "output"})
+    return {"files": files, "texts": [i for i in lists.get("text", ()) if isinstance(i, str)]}
+
+
 def _ended(entry):
     """The outcome of a run in ComfyUI's history."""
     messages = dict((entry["status"] or {}).get("messages") or [])
     if "execution_interrupted" in messages:
         return {"status": "cancelled"}
     if (entry["status"] or {}).get("completed"):
-        return {"status": "succeeded", "outputs": entry["outputs"]}
+        return {"status": "succeeded", "outputs": {n: _results(ui) for n, ui in entry["outputs"].items()}}
     error = messages.get("execution_error")
     if not error:
         return {"status": "failed", "error": "ComfyUI gave no reason."}

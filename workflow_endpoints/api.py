@@ -7,9 +7,9 @@ from urllib.parse import quote
 from aiohttp import web
 
 from .errors import Refused
-from .jobs import UNFINISHED
 from .requests import read_object
 from .responses import PREFIX, reports_errors
+from .store import UNFINISHED
 
 MAX_WAIT = 300  # seconds
 
@@ -44,6 +44,12 @@ def add_api_routes(routes, jobs):
             "X-Content-Type-Options": "nosniff",
         }
         return web.FileResponse(path, headers=headers)
+
+    # Last, so it only gets what no other route takes.
+    @routes.route("*", PREFIX + "/v1/{path:.*}")
+    @reports_errors
+    async def unknown(request):
+        raise Refused(404, "not_found", f"There is no {request.method} {request.path}.")
 
 
 def _wait(request):

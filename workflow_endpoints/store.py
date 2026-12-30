@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT
 );
 """
+UNFINISHED = ("queued", "running")  # the statuses a job can still change from
+
 _JSON = ("graph", "mapping", "parameters", "output_nodes", "outputs", "texts", "error")
 
 
@@ -68,17 +70,16 @@ class Store:
     def job(self, job_id):
         return next(iter(self._select("SELECT * FROM jobs WHERE id = ?", job_id)), None)
 
-    def update_job(self, job_id, statuses, **changes):
-        """Change a job, if it still has one of these statuses."""
-        self._update_jobs("id = :_id", statuses, changes, _id=job_id)
+    def update_job(self, job_id, **changes):
+        """Change a job, unless it has ended."""
+        self._update_unfinished("id = :_id", changes, _id=job_id)
 
-    def end_unfinished_jobs(self, statuses, **changes):
-        """Change every job that has one of these statuses."""
-        self._update_jobs("1", statuses, changes)
+    def update_unfinished_jobs(self, **changes):
+        self._update_unfinished("1", changes)
 
-    def _update_jobs(self, condition, statuses, changes, **values):
+    def _update_unfinished(self, condition, changes, **values):
         assignments = ", ".join(f"{column} = :{column}" for column in changes)
-        allowed = ", ".join(f"'{status}'" for status in statuses)
+        allowed = ", ".join(f"'{status}'" for status in UNFINISHED)
         with closing(self._open()) as db, db:
             db.execute(
                 f"UPDATE jobs SET {assignments} WHERE {condition} AND status IN ({allowed})",

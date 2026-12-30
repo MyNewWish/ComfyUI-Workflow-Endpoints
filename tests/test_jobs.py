@@ -9,6 +9,10 @@ from tests.graphs import node, text_to_image
 API = "/workflow-endpoints/v1"
 
 
+def result(*files, texts=()):
+    return {"files": list(files), "texts": list(texts)}
+
+
 class JobsTest(RouteTestCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -84,7 +88,7 @@ class JobsTest(RouteTestCase):
 
         self.finish(
             job["id"],
-            {"6": {"images": [self.save("a.png"), self.save("b.png", b"other")], "animated": [True]}, "7": {"images": [self.save("peek.png")]}},
+            {"6": result(self.save("a.png"), self.save("b.png", b"other")), "7": result(self.save("peek.png"))},
         )
         done = await self.until(job["id"], "succeeded")
 
@@ -97,7 +101,7 @@ class JobsTest(RouteTestCase):
 
     async def test_only_listed_files_can_be_downloaded(self):
         _, job = await self.submit()
-        self.finish(job["id"], {"6": {"images": [self.save("a.png"), {**self.save("x.png"), "filename": "gone.png"}]}})
+        self.finish(job["id"], {"6": result(self.save("a.png"), {**self.save("x.png"), "filename": "gone.png"})})
         await self.until(job["id"], "succeeded")
 
         for number, code in (("1", "output_missing"), ("2", "output_not_found"), ("-1", "output_not_found"), ("x", "output_not_found")):
@@ -106,7 +110,7 @@ class JobsTest(RouteTestCase):
 
     async def test_text_results_are_returned(self):
         _, job = await self.submit()
-        self.finish(job["id"], {"6": {"text": ["a story"]}})
+        self.finish(job["id"], {"6": result(texts=["a story"])})
 
         self.assertEqual((await self.until(job["id"], "succeeded"))["texts"], ["a story"])
 
@@ -145,6 +149,21 @@ class JobsTest(RouteTestCase):
         _, job = await self.submit()
         self.host.queue[job["id"]] = {"status": "running"}
 
+        await self.client.post(f"{API}/jobs/{job['id']}/cancel")
+
+        await self.until(job["id"], "cancelled")
+
+    async def test_a_cancel_that_comfyui_misses_is_repeated(self):
+        _, job = await self.submit()
+        self.host.queue[job["id"]] = {"status": "running"}
+        cancel, calls = self.host.cancel_job, []
+
+        def miss_the_first(job_id):
+            calls.append(job_id)
+            if len(calls) > 1:
+                cancel(job_id)
+
+        self.host.cancel_job = miss_the_first
         await self.client.post(f"{API}/jobs/{job['id']}/cancel")
 
         await self.until(job["id"], "cancelled")
@@ -215,16 +234,33 @@ class JobsTest(RouteTestCase):
             response = await self.client.request(method, f"{API}/jobs/nothing{path}")
             self.assertEqual((response.status, (await response.json())["code"]), (404, "job_not_found"))
 
+    async def test_every_error_has_the_same_shape(self):
+        for method, path, status in (
+            ("GET", "/nothing", 404),
+            ("DELETE", "/jobs/x", 404),
+            ("GET", "/templates/tiny_image/jobs", 404),
+        ):
+            response = await self.client.request(method, API + path)
+            self.assertEqual((response.status, (await response.json())["code"]), (status, "not_found"))
+
+        response = await self.client.post(f"{API}/templates/tiny_image/jobs", data=b" " * 2_000_000)
+        self.assertEqual((response.status, (await response.json())["code"]), (413, "request_refused"))
+
     async def test_an_unexpected_error_has_the_same_shape(self):
-        self.host.run = None
+        async def run(*_):
+            raise RuntimeError("caf\u00e9")
 
-        status, body = await self.submit()
+        self.host.run = run
 
+        with self.assertLogs("workflow_endpoints") as logs:
+            status, body = await self.submit()
+
+        self.assertTrue(logs.output[0].isascii())
         self.assertEqual((status, body["code"]), (500, "internal_error"))
 
     async def test_jobs_are_kept_and_unfinished_ones_fail_after_a_restart(self):
         _, finished = await self.submit()
-        self.finish(finished["id"], {"6": {"images": [self.save("a.png")]}})
+        self.finish(finished["id"], {"6": result(self.save("a.png"))})
         done = await self.until(finished["id"], "succeeded")
         _, unfinished = await self.submit()
 

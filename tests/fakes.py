@@ -98,9 +98,11 @@ class FakeHost:
         return self.queue.get(job_id)
 
     def cancel_job(self, job_id):
+        if job_id not in self.queue:
+            return
         if self.queue[job_id]["status"] == "queued":
             del self.queue[job_id]
-        else:
+        elif self.queue[job_id]["status"] == "running":
             self.queue[job_id] = {"status": "cancelled"}
 
     def output_path(self, file):
