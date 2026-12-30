@@ -3,6 +3,8 @@
 Rules look at input names, types, links and titles, never at the name of a template.
 """
 
+import math
+
 from .definitions import choices, file_kind, input_spec, input_type, is_link, is_output, link_types, needs_file, title, upstream
 from .mapping import PARAMETERS, REFERENCES, least_files, references, target_problem, usual_reference
 
@@ -10,6 +12,7 @@ _PROMPT_INPUTS = ("text", "prompt", "caption", "tags", "value")
 _FPS_INPUTS = ("fps", "frame_rate")
 _SECONDS_INPUTS = ("seconds", "duration")
 _FRAME_INPUTS = ("length", "frames", "num_frames", "frames_number", "frame_count", "video_frames")
+_SIZES = ("width", "height")
 _USUAL_FPS = 24
 
 
@@ -22,7 +25,9 @@ def suggest(graph, definitions):
         used += [(t["node"], t["input"]) for t in targets]
         if targets:
             default = default_for(graph, targets[0])
-            parameters.append({"name": kind, "kind": kind, "type": value_type, "default": default, "targets": targets})
+            parameter = {"name": kind, "kind": kind, "type": value_type, "default": default, "targets": targets}
+            step = search.step(targets) if kind in _SIZES else None
+            parameters.append({**parameter, "step": step} if step else parameter)
     outputs = search.outputs()
     mapping = {"task": search.task(outputs), "parameters": parameters + search.references(outputs), "outputs": outputs}
     for parameter in references(mapping):
@@ -148,10 +153,32 @@ class _Search:
         if value_type == "choice":
             found["choices"] = choices(spec)
         if value_type == "integer":
+            step = self.step([{"node": node_id, "input": name}])
+            if step:
+                found["step"] = step
             grid = self._frame_grid(node_id, name)
             if grid:
                 found["frames"] = {"to": "frames", "fps": self._current_fps() or _USUAL_FPS, **grid}
         return found
+
+    def step(self, targets):
+        """What a whole number must be a multiple of to suit all these inputs, or None if any will do."""
+        places = [(t["node"], t["input"]) for t in targets]
+        places += [place for t in targets if t["input"] == "value" for place in self._fed_by(t["node"])]
+        step = 1
+        for place in places:
+            options = input_spec(self._graph, self._definitions, *place)[1]
+            size = options.get("step")
+            if isinstance(size, int) and size > 0 and options.get("min", 0) % size == 0:  # else it doesn't count from 0
+                step = math.lcm(step, size)
+        # A template that breaks the rule itself shows that the nodes don't need it.
+        return step if step > 1 and all(_value(self._graph, t) % step == 0 for t in targets) else None
+
+    def _fed_by(self, node_id):
+        """The inputs that a node is connected to."""
+        return [
+            (n, name) for n, node in self._graph.items() for name, value in node["inputs"].items() if is_link(value) and value[0] == node_id
+        ]
 
     def _duration(self):
         named = [n for n in self._graph if "duration" in title(self._graph[n]).lower()]
@@ -182,12 +209,7 @@ class _Search:
         """Which frame counts an input accepts, directly or through a number node. None if it doesn't count frames."""
         users = [(node_id, name)] if name in _FRAME_INPUTS else []
         if name == "value":
-            users = [
-                (n, i)
-                for n, node in self._graph.items()
-                for i, value in node["inputs"].items()
-                if i in _FRAME_INPUTS and is_link(value) and value[0] == node_id
-            ]
+            users = [(n, i) for n, i in self._fed_by(node_id) if i in _FRAME_INPUTS]
         options = [input_spec(self._graph, self._definitions, *user)[1] for user in users]
         if not options:
             return None

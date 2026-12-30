@@ -247,6 +247,16 @@ class JobsTest(RouteTestCase):
             self.assertEqual((status, body), (400, {"code": "invalid_parameter", "message": message, "param": "width"}))
         self.assertEqual((await self.submit({"width": 64}))[0], 202)
 
+    async def test_a_size_off_the_step_is_refused_before_the_job_starts(self):
+        await self.edit(lambda mapping, p: p["width"].update(step=16))
+
+        self.assertEqual((await self.describe())["parameters"][2]["step"], 16)
+        status, body = await self.submit({"width": 500})
+        message = "width must be a multiple of 16, such as 496 or 512."
+        self.assertEqual((status, body), (400, {"code": "invalid_parameter", "message": message, "param": "width"}))
+        self.assertEqual(self.host.runs, {})
+        self.assertEqual((await self.submit({"width": 512}))[0], 202)
+
     async def test_a_hidden_parameter_keeps_its_default(self):
         await self.edit(lambda mapping, p: p["seed"].update(hidden=True, default=11))
 

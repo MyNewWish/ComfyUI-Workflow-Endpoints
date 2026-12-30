@@ -20,6 +20,8 @@ def numbered(least, kind="IMAGE"):
 DEFINITIONS = {
     "MadeUpWords": definition(text=TEXT, clip=["CLIP", {}]),
     "MadeUpCanvas": definition(width=INT, height=INT),
+    "MadeUpTiles": definition(width=["INT", {"min": 16, "step": 16}], height=["INT", {"min": 16, "step": 16}]),
+    "MadeUpBlocks": definition(width=["INT", {"min": 48, "step": 24}], height=["INT", {"min": 48, "step": 24}]),
     "MadeUpSampler": definition(
         seed=INT, steps=INT, cfg=FLOAT, positive=["CONDITIONING", {}], negative=["CONDITIONING", {}],
         latent_image=["LATENT", {}],

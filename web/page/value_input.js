@@ -1,7 +1,7 @@
 // A form field for a parameter's value.
 
-/** Makes a field for {type, choices, minimum, maximum} that holds a value. */
-export function valueInput({ type, choices, minimum, maximum }, value) {
+/** Makes a field for {type, choices, minimum, maximum, step} that holds a value. */
+export function valueInput({ type, choices, minimum, maximum, step }, value) {
   if (type === "choice") return select(choices.map((choice) => [choice, String(choice)]), value);
   if (type === "boolean") return select([[true, "Yes"], [false, "No"]], value);
   if (type === "string") {
@@ -12,9 +12,10 @@ export function valueInput({ type, choices, minimum, maximum }, value) {
   }
   const input = document.createElement("input");
   input.type = "number";
-  input.step = type === "integer" ? 1 : "any";
+  input.step = type === "integer" ? (step ?? 1) : "any";
   input.required = true;
-  if (minimum != null) input.min = minimum;
+  // Browsers count steps from the lowest value, so that has to be a multiple too.
+  if (minimum != null) input.min = step ? Math.ceil(minimum / step) * step : minimum;
   if (maximum != null) input.max = maximum;
   input.value = value;
   return input;

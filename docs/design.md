@@ -134,7 +134,7 @@ The mapping is pre-filled from the template index, node types, titles and links.
 
 - choose the node and the output nodes
 - rename or hide parameters
-- set defaults and limits
+- set defaults, limits and steps
 - add notes for AI tools
 
 Validation confirms that every mapped node and input exists and that value types match.
@@ -150,7 +150,7 @@ A list such as `images` has one loader for each file, in order. Its minimum says
 An exposed graph is frozen. When the installed template changes, the UI shows "Update available". On re-expose, mappings carry over where nodes still match, and the rest are flagged for review.
 
 - A node matches if its ID and type are the same. A parameter whose node is gone gets the suggested node, or is left out.
-- A default the user never changed follows the template. One they did change stays.
+- A default or step the user never changed follows the template. One they did change stays. An endpoint from before there were steps gets them on its next update, unless its own default would break them.
 - The version is a hash of the template's content, so a new package alone is not an update.
 - If the template no longer exists, the endpoint keeps working and says so.
 - Removing an endpoint keeps its models and jobs. It stops being the default of its task.
@@ -173,7 +173,7 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 - Stored in this repo as data, one JSON file each in `workflow_endpoints/predefined_templates`: title, description, category, source project, licence, credits, model list, mapping (with the task) and graph. Adding a file needs no code change. `workflow_endpoints/predefined.py` describes the format.
 - The server supplies the graph and the checked mapping, so they need no browser conversion, and a graph sent by a caller is refused. Otherwise they behave like library templates.
 - Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, a subfolder instead of a model folder, or a local path is left out, and the tests fail. `real_checks/check_conversion.py` checks the nodes and model folders with a real ComfyUI. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
-- The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions, and parameters, defaults or limits that differ from the user's are listed for review.
+- The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions, and parameters, defaults, limits or steps that differ from the user's are listed for review.
 - Library templates whose names start with `predefined_` or `custom_` are left out.
 - Credits and licence texts are in `THIRD_PARTY_NOTICES.md`. A test checks that every template is there.
 - They are ported from the neighbouring projects in issue #15. A workflow that a library template already covers is skipped.
@@ -193,6 +193,8 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 
 - An endpoint accepts only the parameters it supports. Unknown parameters return an error rather than being ignored.
 - `duration` is converted to the frame count the model accepts.
+- A whole number can have a step, and then takes only multiples of it. Steps count from 0, not from the lowest value, so "a multiple of 16" says it all and OpenAPI has a word for it. A value off the step is refused before the job starts, and the error names the nearest allowed ones.
+- A suggested width or height takes the step of every node input it reaches, directly or through a number node. It gets none if the template's own value breaks it, or if a calculation hides the node. The user can change or clear it.
 - A renamed parameter keeps its shared meaning, so a renamed `seed` is still random when left out.
 - A hidden parameter always uses its default. Callers can't set it and don't see it.
 - If `seed` is left out, a random one is used and recorded.

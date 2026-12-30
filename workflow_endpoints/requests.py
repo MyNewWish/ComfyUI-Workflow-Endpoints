@@ -43,6 +43,7 @@ class Parameter(BaseModel):
     default: StrictBool | StrictInt | FiniteNumber | StrictStr | None = None  # files have none
     minimum: StrictInt | FiniteNumber | None = None
     maximum: StrictInt | FiniteNumber | None = None
+    step: StrictInt | None = None
     hidden: bool = False
     targets: list[Target]
 

@@ -175,6 +175,8 @@ def _parameter_schema(parameter):
     if parameter["kind"] in ABOVE_ZERO:
         schema["exclusiveMinimum"] = 0
     schema.update({key: parameter[key] for key in ("minimum", "maximum") if key in parameter})
+    if "step" in parameter:
+        schema["multipleOf"] = parameter["step"]
     return schema
 
 
@@ -262,6 +264,7 @@ _SCHEMAS = {
             "default": {},
             "minimum": {"type": "number"},
             "maximum": {"type": "number"},
+            "step": {"type": "integer", "description": "Only multiples of this are accepted."},
             "choices": {"type": "array"},
             "accepts": {"enum": ["image", "video", "audio", "model"]},
             "list": {"type": "boolean"},

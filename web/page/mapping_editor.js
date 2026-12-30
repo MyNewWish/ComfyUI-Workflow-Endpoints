@@ -87,9 +87,10 @@ function parameterRow(parameter) {
   find(".shown").hidden = isFile;
 
   const isNumber = type === "integer" || type === "number";
-  for (const limit of ["minimum", "maximum"]) {
+  for (const limit of ["minimum", "maximum", "step"]) {
     const input = find(`.${limit}`);
-    input.closest("label").hidden = !isNumber && !(isFile && limit === "minimum");
+    const applies = limit === "step" ? type === "integer" && parameter.kind !== "seed" : isNumber || (isFile && limit === "minimum");
+    input.closest("label").hidden = !applies;
     input.value = parameter[limit] ?? "";
     input.addEventListener("input", () => (parameter[limit] = readValue(input)));
   }
@@ -119,7 +120,7 @@ function targetRow(parameter, index) {
   select.addEventListener("change", () => {
     const input = inputs[select.selectedIndex];
     parameter.targets[index] = targetFor(input, parameter);
-    if (index === 0 && typeOf(parameter) !== "file") parameter.default = currentValue(parameter.targets[0], input);
+    if (index === 0 && typeOf(parameter) !== "file") takeValue(parameter, input);
     drawParameters();
   });
 
@@ -165,9 +166,10 @@ function drawChoices() {
   $("add").hidden = !choices.length;
   $("add-parameter").onclick = () => {
     const { kind, input } = choices[select.value];
-    const parameter = { name: kind ?? newName(input.input), kind, minimum: null, maximum: null, hidden: false, targets: [] };
+    const parameter = { name: kind ?? newName(input.input), kind, minimum: null, maximum: null, step: null, hidden: false, targets: [] };
     parameter.targets.push(targetFor(input, parameter));
-    parameter.default = input.type === "file" ? null : currentValue(parameter.targets[0], input);
+    if (input.type === "file") parameter.default = null;
+    else takeValue(parameter, input);
     parameters.push(parameter);
     drawParameters();
     $("parameters").lastElementChild.querySelector(".name").focus();
@@ -207,6 +209,12 @@ function targetFor(input, parameter) {
     target.convert = parameter.kind === "duration" && input.frames ? { ...input.frames } : { to: "integer" };
   }
   return target;
+}
+
+/** Starts from the template's own value, and from the step its node needs. */
+function takeValue(parameter, input) {
+  parameter.default = currentValue(parameter.targets[0], input);
+  parameter.step = typeOf(parameter) === "integer" && parameter.kind !== "seed" ? (input.step ?? null) : null;
 }
 
 function currentValue(target, input) {

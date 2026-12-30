@@ -257,7 +257,7 @@ def _public_parameter(parameter, graph, definitions):
         limits = {"minimum": parameter["minimum"] or 0, "maximum": len(parameter["targets"])}
         return {**described, **REFERENCES[parameter["kind"]], **limits}
     described = {key: parameter[key] for key in ("name", "kind", "type", "default")}
-    described.update({key: parameter[key] for key in ("minimum", "maximum") if parameter[key] is not None})
+    described.update({key: parameter[key] for key in ("minimum", "maximum", "step") if parameter.get(key) is not None})
     if parameter["type"] == "choice":
         described["choices"] = parameter_choices(graph, definitions, parameter)
     return described

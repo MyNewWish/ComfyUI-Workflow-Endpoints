@@ -75,7 +75,10 @@ class PredefinedTemplates(TemplateSource):
         return {(m["directory"], m["name"]): m["url"] for m in self._templates[name]["models"]}
 
     def version(self, name):
-        content = json.dumps([self._templates[name][key] for key in ("graph", "mapping")], sort_keys=True)
+        graph, mapping = (self._templates[name][key] for key in ("graph", "mapping"))
+        # A parameter without a step counts as it did before there were steps, or every template would look updated.
+        parameters = [{k: v for k, v in p.items() if k != "step" or v is not None} for p in mapping["parameters"]]
+        content = json.dumps([graph, {**mapping, "parameters": parameters}], sort_keys=True)
         return hashlib.sha256(content.encode()).hexdigest()
 
     def shipped(self, name):

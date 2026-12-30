@@ -1,5 +1,7 @@
 import json
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from tests.fakes import RouteTestCase, model
@@ -9,6 +11,7 @@ from workflow_endpoints.http import PREDEFINED
 
 BASE = "/workflow-endpoints"
 NAME = "predefined_tiny_image"
+VERSION_BEFORE_STEPS = "b3a3d57c5f68d17236c3965479aee611f40e4a3623dc720cc3957975de92e4ff"  # what the first release saved for the template below
 
 
 def predefined():
@@ -231,6 +234,27 @@ class UpdateTest(PredefinedTestCase):
         self.assertEqual([r["param"] for r in body["review"]], ["prompt", "steps", "avoid"])
         self.assertIn("a blue fox", body["review"][0]["message"])
         self.assertIn("1 to 30", body["review"][1]["message"])
+
+    async def test_an_endpoint_from_before_there_were_steps(self):
+        with closing(sqlite3.connect(next(Path(self.host.directory).rglob("*.db")))) as db, db:
+            [[mapping]] = db.execute("SELECT mapping FROM endpoints").fetchall()
+            mapping = json.loads(mapping)
+            for parameter in mapping["parameters"]:
+                del parameter["step"]
+            db.execute("UPDATE endpoints SET mapping = ?, template_version = ?", (json.dumps(mapping), VERSION_BEFORE_STEPS))
+        self.client = await self.restarted()
+
+        self.assertEqual((await self.endpoint())["template_state"], "current")
+        self.assertEqual((await self.graph_of_a_run(steps=7))["4"]["inputs"]["steps"], 7)
+
+    async def test_a_new_step_in_the_checked_mapping_is_taken_over(self):
+        self.template["mapping"]["parameters"][1]["step"] = 5
+        await self.ship()
+
+        _, body = await self.call("POST", f"/admin/endpoints/{NAME}/update/suggestion", {})
+
+        self.assertEqual(body["mapping"]["parameters"][1]["step"], 5)
+        self.assertEqual([r["param"] for r in body["review"]], ["steps"])
 
     async def test_a_new_description_is_not_an_update(self):
         self.template["description"] = "Makes a very small image."

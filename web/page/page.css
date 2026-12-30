@@ -77,7 +77,7 @@ dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 
 #parameters, .targets { margin: 0; padding: 0; list-style: none; }
 #parameters > li { padding: 12px 0; border-top: 1px solid var(--line); }
 #parameters > .problem { box-shadow: -3px 0 0 var(--bad); }
-.settings { display: grid; grid-template-columns: 1.2fr 2fr 1fr 1fr; gap: 10px; margin-bottom: 8px; align-items: start; }
+.settings { display: grid; grid-template-columns: 1.2fr 2fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; align-items: start; }
 .settings > *, .settings input, .settings textarea, .settings select { width: 100%; min-width: 0; }
 .targets li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 6px; }
 .targets select { flex: 1 1 300px; min-width: 0; }

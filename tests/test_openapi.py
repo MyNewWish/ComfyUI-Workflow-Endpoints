@@ -65,7 +65,7 @@ class OpenApiTest(EndpointLifeTest):
     async def test_parameters_have_types_limits_and_defaults(self):
         mapping = (await self.endpoint())["mapping"]
         parameters = {p["name"]: p for p in mapping["parameters"]}
-        parameters["width"].update(minimum=64, maximum=1024)
+        parameters["width"].update(minimum=64, maximum=1024, step=16)
         parameters["cfg"]["hidden"] = True
         target = {"node": "6", "input": "filename_prefix"}
         mapping["parameters"].append({"name": "file_name", "kind": None, "default": "x", "targets": [target]})
@@ -74,7 +74,7 @@ class OpenApiTest(EndpointLifeTest):
         body = self.body(await self.spec(), "/templates/tiny_image/jobs")
 
         self.assertFalse(body["additionalProperties"])
-        self.assertEqual(body["properties"]["width"], {"type": "integer", "default": 640, "minimum": 64, "maximum": 1024})
+        self.assertEqual(body["properties"]["width"], {"type": "integer", "default": 640, "minimum": 64, "maximum": 1024, "multipleOf": 16})
         self.assertEqual(body["properties"]["seed"], {"type": "integer", "description": "Random if left out."})
         self.assertNotIn("cfg", body["properties"])
         self.assertEqual(body["properties"]["extra"]["properties"], {"file_name": {"type": "string", "default": "x"}})

@@ -56,6 +56,7 @@
     "default": 1280,
     "minimum": 256,
     "maximum": 1920,
+    "step": 32,
     "targets": [
      {
       "node": "8",
@@ -69,6 +70,7 @@
     "default": 704,
     "minimum": 256,
     "maximum": 1920,
+    "step": 32,
     "targets": [
      {
       "node": "8",

@@ -198,6 +198,30 @@ class SuggestTest(unittest.TestCase):
         self.assertEqual(found["width"], [("40", "value")])
         self.assertNotIn("height", found)
 
+    def steps(self, graph):
+        return {p["name"]: p["step"] for p in suggest(graph, DEFINITIONS)["parameters"] if "step" in p}
+
+    def test_sizes_take_the_step_of_the_node(self):
+        graph = text_to_image()
+        graph["3"]["class_type"] = "MadeUpTiles"
+
+        self.assertEqual(self.steps(graph), {"width": 16, "height": 16})
+        self.assertEqual(find_problems(graph, DEFINITIONS, suggest(graph, DEFINITIONS)), [])
+
+    def test_a_size_from_a_number_node_suits_every_node_it_feeds(self):
+        graph = text_to_image()
+        graph["3"] = node("MadeUpTiles", width=["31", 0], height=480)
+        graph["8"] = node("MadeUpBlocks", width=["31", 0], height=480)
+        graph["31"] = node("MadeUpInt", value=960)
+
+        self.assertEqual(self.steps(graph), {"width": 48, "height": 16})
+
+    def test_a_template_that_breaks_the_step_itself_has_none(self):
+        graph = text_to_image()
+        graph["3"] = node("MadeUpTiles", width=640, height=470)
+
+        self.assertEqual(self.steps(graph), {"width": 16})
+
     def test_a_song_has_lyrics_and_a_length_in_seconds(self):
         graph = text_to_image()
         graph["1"] = node("MadeUpSong", words="calm", lyrics="la la", seconds=30.0)
@@ -345,6 +369,21 @@ class FindProblemsTest(unittest.TestCase):
         self.parameter("prompt").update(minimum=1)
         self.assertEqual(self.problems(), [("prompt", "Only numbers have limits.")])
 
+    def test_steps(self):
+        cases = [
+            ("width", {"step": 16}, []),
+            ("width", {"step": 24}, ["The default must be a multiple of 24, such as 624 or 648."]),
+            ("width", {"step": 0}, ["The step must be at least 1."]),
+            ("cfg", {"step": 2}, ["Only whole numbers other than the seed have a step."]),
+            ("seed", {"step": 7}, ["Only whole numbers other than the seed have a step."]),
+            ("prompt", {"step": 2}, ["Only whole numbers other than the seed have a step."]),
+        ]
+        for name, change, messages in cases:
+            mapping = suggest(text_to_image(), DEFINITIONS)
+            next(p for p in mapping["parameters"] if p["name"] == name).update(change)
+            found = find_problems(text_to_image(), DEFINITIONS, mapping)
+            self.assertEqual([p["message"] for p in found], messages, (name, change))
+
     def test_one_input_set_by_two_parameters(self):
         self.parameter("height")["targets"] = [{"node": "3", "input": "width"}]
         self.assertEqual(self.problems(), [("height", "Input width of node 3 is already set by width.")])
@@ -432,6 +471,15 @@ class ValueProblemTest(unittest.TestCase):
         steps = {"name": "steps", "kind": "steps", "type": "integer", "minimum": 1, "maximum": 50}
         for value, problem in ((1, None), (50, None), (0, "must be at least 1"), (51, "must be at most 50"), (2.5, "must be integer"), (True, "must be integer")):
             self.assertEqual(value_problem(steps, value), problem)
+
+    def test_a_value_off_the_step_names_the_nearest_ones(self):
+        parameter = {"type": "integer", "kind": "width", "minimum": 100, "maximum": 500, "step": 16}
+        cases = {112: None, 496: None, 300: "288 or 304", 105: "112", 499: "496"}
+        for value, nearest in cases.items():
+            problem = nearest and f"must be a multiple of 16, such as {nearest}"
+            self.assertEqual(value_problem(parameter, value), problem, value)
+        self.assertEqual(value_problem({**parameter, "minimum": 1, "maximum": 10}, 5), "must be a multiple of 16")
+        self.assertEqual(value_problem({**parameter, "minimum": None}, 5), "must be a multiple of 16, such as 16")
 
     def test_numbers_too_large_to_calculate_with(self):
         for kind in ("duration", "fps", "cfg", None):

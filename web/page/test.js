@@ -71,8 +71,8 @@ function fileHint({ minimum, maximum }) {
   return minimum ? `At least ${minimum} of ${maximum}` : `Optional, up to ${maximum}`;
 }
 
-function limitsHint({ minimum, maximum }) {
-  const limits = [minimum != null && `at least ${minimum}`, maximum != null && `at most ${maximum}`].filter(Boolean);
+function limitsHint({ minimum, maximum, step }) {
+  const limits = [minimum != null && `at least ${minimum}`, maximum != null && `at most ${maximum}`, step && `a multiple of ${step}`].filter(Boolean);
   return limits.join(", ");
 }
 

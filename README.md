@@ -63,7 +63,7 @@ curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_z_imag
 
 The answer is a job. If its `status` is still `queued` or `running` after `wait` seconds (300 at most), ask again at `/workflow-endpoints/v1/jobs/{id}`. When it is `succeeded`, each item in `outputs` has a `url` to download. To stop a job, `POST` to `/workflow-endpoints/v1/jobs/{id}/cancel`.
 
-`GET /workflow-endpoints/v1/templates` lists what is exposed, with each parameter's type, default and limits. Parameters listed under `extra` belong to that template only, and are sent inside an `extra` object.
+`GET /workflow-endpoints/v1/templates` lists what is exposed, with each parameter's type, default and limits. A parameter with a `step`, such as a width, only takes multiples of it. Parameters listed under `extra` belong to that template only, and are sent inside an `extra` object.
 
 The [OpenAPI](https://www.openapis.org/) spec at `/workflow-endpoints/v1/openapi.json` describes all of this for the endpoints you have now, so tools can generate a client from it.
 

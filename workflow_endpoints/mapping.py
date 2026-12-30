@@ -5,13 +5,17 @@ format of ComfyUI's /object_info.
 
 A mapping is a dict:
   task: one of TASKS
-  parameters: [{name, kind, type, default, minimum, maximum, hidden, targets}]
+  parameters: [{name, kind, type, default, minimum, maximum, step, hidden, targets}]
   outputs: [node id]
 
 A parameter's kind says what it means: one of PARAMETERS, or None for a setting
 that only this template has. Callers see the name, which the user can change. A
 hidden parameter always has its default. A suggestion can leave out minimum,
-maximum and hidden; a saved mapping has them all.
+maximum, step and hidden; a saved mapping has them all, except that those from
+before there were steps have none.
+
+A whole number with a step takes only multiples of it. They count from 0, not
+from the minimum.
 
 A target is {node, input, convert}. Convert is left out unless a number is
 written to an input that takes integers:
@@ -162,6 +166,11 @@ def _parameter_problems(graph, definitions, parameter, set_by):
             return ["Only numbers have limits."]
     elif lowest is not None and highest is not None and lowest > highest:
         return ["The lowest value is above the highest."]
+    if parameter.get("step") is not None:
+        if value_type != "integer" or parameter["kind"] == "seed":
+            return ["Only whole numbers other than the seed have a step."]
+        if parameter["step"] < 1:
+            return ["The step must be at least 1."]
     problem = value_problem({**parameter, "type": value_type}, parameter["default"])
     if not problem and value_type == "choice":
         allowed = parameter_choices(graph, definitions, parameter)
@@ -177,6 +186,8 @@ def _reference_problems(graph, definitions, parameter, set_by):
         return ["Files can't be hidden. Remove the parameter instead."]
     if parameter["default"] is not None:
         return ["Files have no default."]
+    if parameter.get("step") is not None:
+        return ["Files have no step."]
     if parameter.get("maximum") is not None:
         return ["Choose node inputs to set the largest number of files."]
     if not rules["list"] and len(targets) > 1:
@@ -302,7 +313,18 @@ def value_problem(parameter, value):
         return f"must be at least {parameter['minimum']}"
     if parameter.get("maximum") is not None and value > parameter["maximum"]:
         return f"must be at most {parameter['maximum']}"
+    if parameter.get("step") and value % parameter["step"]:
+        nearest = _nearest_multiples(parameter, value)
+        return f"must be a multiple of {parameter['step']}" + (f", such as {' or '.join(map(str, nearest))}" if nearest else "")
     return None
+
+
+def _nearest_multiples(parameter, value):
+    """The allowed values just below and above, as far as the limits have room for them."""
+    step, lowest, highest = parameter["step"], parameter.get("minimum"), parameter.get("maximum")
+    below = value // step * step
+    lowest = 1 if lowest is None else lowest
+    return [n for n in (below, below + step) if n >= lowest and (highest is None or n <= highest)]
 
 
 def public_parameters(mapping):

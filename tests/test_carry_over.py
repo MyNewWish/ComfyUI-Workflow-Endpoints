@@ -73,6 +73,36 @@ class CarryOverTest(unittest.TestCase):
         self.assertEqual(self.parameter("seed", mapping)["targets"], [{"node": "4", "input": "seed"}])
         self.assertEqual(review, [("seed", "It no longer writes to seed of node 8, which is gone.")])
 
+    def test_a_step_that_was_never_changed_follows_the_template(self):
+        self.old["3"]["class_type"] = self.new["3"]["class_type"] = "MadeUpTiles"
+        self.mapping = suggest(self.old, DEFINITIONS)
+        for name in ("width", "height"):  # as they were saved before there were steps
+            del self.parameter(name)["step"]
+        self.parameter("height")["default"] = 500
+
+        mapping, review = self.carried()
+
+        self.assertEqual((self.parameter("width", mapping)["step"], self.parameter("height", mapping).get("step")), (16, None))
+        self.assertEqual(review, [("width", "Only multiples of 16 are accepted now, as the template needs.")])
+
+    def test_a_step_the_user_removed_stays_removed(self):
+        self.old["3"]["class_type"] = self.new["3"]["class_type"] = "MadeUpTiles"
+        self.mapping = suggest(self.old, DEFINITIONS)
+        self.parameter("width")["step"] = None
+
+        self.assertEqual(self.carried(), (self.mapping, []))
+        _, review = carry_over(self.old, self.mapping, self.new, DEFINITIONS, checked=suggest(self.new, DEFINITIONS))
+        self.assertEqual(review, [{"param": "width", "message": "The template takes multiples of 16. Yours takes any whole number."}])
+
+    def test_a_step_goes_when_the_template_no_longer_needs_it(self):
+        self.old["3"]["class_type"] = "MadeUpTiles"
+        self.mapping = suggest(self.old, DEFINITIONS)
+
+        mapping, review = self.carried()
+
+        self.assertIsNone(self.parameter("width", mapping)["step"])
+        self.assertIn(("width", "Any whole number is accepted now, as the template needs no step."), review)
+
     def test_results(self):
         self.new["60"] = self.new.pop("6")
 

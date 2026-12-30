@@ -36,7 +36,14 @@ def _differences(mapping, checked):
         if _limits(mine) != _limits(parameter):
             message = f"The template's limits are {_range(parameter)}. Yours are {_range(mine)}."
             found.append({"param": mine["name"], "message": message})
+        if mine.get("step") != parameter.get("step"):
+            message = f"The template takes {_multiples(parameter)}. Yours takes {_multiples(mine)}."
+            found.append({"param": mine["name"], "message": message})
     return found
+
+
+def _multiples(parameter):
+    return f"multiples of {parameter['step']}" if parameter.get("step") else "any whole number"
 
 
 def _limits(parameter):
@@ -95,6 +102,7 @@ class _Move:
             parameter["minimum"] = min(parameter.get("minimum") or 0, len(parameter["targets"]))
         else:
             self._follow_default(parameter, old)
+            self._follow_step(parameter)
         return parameter
 
     def _flag_changed_nodes(self, old):
@@ -143,6 +151,20 @@ class _Move:
             message = f"The template's own value changed from {_short(before)} to {_short(after)}, and so did the default."
             self._flag(parameter["name"], message)
 
+    def _follow_step(self, parameter):
+        """A step that was the template's own stays the template's own. Mappings from before there were steps had no choice."""
+        before, now = _step(self._before, parameter["kind"]), _step(self._now, parameter["kind"])
+        mine = parameter.get("step")
+        if now == mine or parameter.get("step", before) != before:
+            return
+        if mine is None and parameter["default"] % now:
+            return  # the user's own default would be refused
+        parameter["step"] = now
+        accepted = f"Only multiples of {now} are accepted now, as the template needs." if now else (
+            "Any whole number is accepted now, as the template needs no step."
+        )
+        self._flag(parameter["name"], accepted)
+
     def _additions(self):
         """What can be set in the new graph but not in the old one. Only new kinds are added; more inputs are flagged."""
         known = {_place(t) for p in self._before["parameters"] for t in p["targets"]} | self._used
@@ -168,6 +190,11 @@ class _Move:
 
 def _place(target):
     return target["node"], target["input"]
+
+
+def _step(mapping, kind):
+    """The step of a shared parameter in the template's own mapping."""
+    return next((p.get("step") for p in mapping["parameters"] if kind and p["kind"] == kind), None)
 
 
 def _conversion(suggestion, target):
