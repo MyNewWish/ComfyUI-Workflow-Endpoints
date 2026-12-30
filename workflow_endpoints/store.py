@@ -29,10 +29,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 UNFINISHED = ("queued", "running")  # the statuses a job can still change from
 
-_JSON = ("graph", "mapping", "parameters", "output_nodes", "outputs", "texts", "error")
+_JSON = ("graph", "mapping", "parameters", "output_nodes", "outputs", "texts", "error", "value")
 
 
 def now():
@@ -51,6 +55,8 @@ class Store:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._open()) as db:
             db.executescript(_SCHEMA)
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                _upgrade_to_1(db)
 
     def add_endpoint(self, endpoint):
         try:
@@ -63,6 +69,17 @@ class Store:
 
     def endpoint(self, name):
         return next(iter(self._select("SELECT * FROM endpoints WHERE name = ?", name)), None)
+
+    def update_mapping(self, endpoint_id, mapping):
+        with closing(self._open()) as db, db:
+            db.execute("UPDATE endpoints SET mapping = ? WHERE id = ?", (json.dumps(mapping), endpoint_id))
+
+    def setting(self, name):
+        return next((row["value"] for row in self._select("SELECT value FROM settings WHERE name = ?", name)), None)
+
+    def save_setting(self, name, value):
+        with closing(self._open()) as db, db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, json.dumps(value)))
 
     def add_job(self, job):
         self._insert("jobs", job)
@@ -100,6 +117,19 @@ class Store:
         db = sqlite3.connect(self._path)
         db.row_factory = sqlite3.Row
         return db
+
+
+def _upgrade_to_1(db):
+    """Parameters got a kind, limits and a way to hide them, and jobs a run time."""
+    with db:
+        db.execute("ALTER TABLE jobs ADD COLUMN run_seconds REAL")
+        for endpoint_id, text in db.execute("SELECT id, mapping FROM endpoints").fetchall():
+            mapping = json.loads(text)
+            for parameter in mapping["parameters"]:
+                parameter.setdefault("kind", parameter["name"])
+                parameter.update(minimum=None, maximum=None, hidden=False)
+            db.execute("UPDATE endpoints SET mapping = ? WHERE id = ?", (json.dumps(mapping), endpoint_id))
+        db.execute("PRAGMA user_version = 1")
 
 
 def _to_columns(record):

@@ -1,7 +1,9 @@
+import { showAccess } from "./access.js";
 import { request } from "./api.js";
 import { download, watchDownloads } from "./downloads.js";
-import { expose } from "./expose.js";
+import { edit, expose } from "./expose.js";
 import { formatSize } from "./format.js";
+import { showTest } from "./test.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -131,23 +133,28 @@ function showExposedMessage(text) {
 
 function endpointItem(endpoint) {
   const item = $("endpoint").content.cloneNode(true);
-  const names = endpoint.mapping.parameters.map((parameter) => parameter.name);
+  const names = endpoint.mapping.parameters.filter((parameter) => !parameter.hidden).map((parameter) => parameter.name);
   item.querySelector("h2").textContent = endpoint.name;
   item.querySelector(".meta").textContent = endpoint.mapping.task;
   item.querySelector(".parameters").textContent = names.length ? `Parameters: ${names.join(", ")}` : "No parameters";
+  const test = document.createElement("a");
+  test.href = `#test/${encodeURIComponent(endpoint.name)}`;
+  test.textContent = "Test";
+  item.querySelector(".actions").append(button("Edit", () => edit(endpoint, loadEndpoints)), test);
   return item;
 }
 
 function showTab() {
-  const exposed = location.hash === "#exposed";
-  $("templates-tab").hidden = exposed;
-  $("exposed-tab").hidden = !exposed;
+  const [name, detail] = location.hash.slice(1).split("/");
+  const tab = ["exposed", "test"].includes(name) ? name : "templates";
+  for (const section of ["templates", "exposed", "test"]) $(`${section}-tab`).hidden = section !== tab;
   for (const link of document.querySelectorAll("nav a")) {
-    const selected = link.hash === (exposed ? "#exposed" : "#templates");
-    if (selected) link.setAttribute("aria-current", "page");
+    if (link.hash === `#${tab}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  return exposed ? loadEndpoints() : loadTemplates();
+  if (tab === "exposed") return loadEndpoints();
+  if (tab === "test") return showTest(detail && decodeURIComponent(detail));
+  return loadTemplates();
 }
 
 function showModels(details, models) {
@@ -183,3 +190,4 @@ $("filters").addEventListener("submit", (event) => {
 window.addEventListener("hashchange", showTab);
 showTab();
 watchDownloads(loadTemplates);
+showAccess();

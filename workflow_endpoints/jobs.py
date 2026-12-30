@@ -2,13 +2,14 @@
 
 import asyncio
 import logging
+import math
 import random
 import uuid
 from dataclasses import dataclass, field
 
 from .endpoints import describe_errors
 from .errors import Refused, explain
-from .mapping import PARAMETERS, apply, is_type
+from .mapping import apply, refused_parameter, value_problem
 from .store import UNFINISHED, now
 
 log = logging.getLogger("workflow_endpoints")
@@ -27,18 +28,17 @@ class _Run:
 
 
 class Jobs:
-    def __init__(self, host, store):
+    def __init__(self, host, store, endpoints):
         self._host = host
         self._store = store
+        self._endpoints = endpoints
         self._runs = {}  # by job ID
         self._watcher = None
         error = {"code": "comfyui_restarted", "message": "ComfyUI stopped before this job finished."}
         store.update_unfinished_jobs(status="failed", error=error, finished_at=now())
 
     async def submit(self, endpoint_name, given):
-        endpoint = await asyncio.to_thread(self._store.endpoint, endpoint_name)
-        if endpoint is None:
-            raise Refused(404, "endpoint_not_found", f"There is no endpoint named {endpoint_name}.")
+        endpoint = await self._endpoints.get(endpoint_name)
         mapping = endpoint["mapping"]
         values = _values(mapping, given)
         graph = apply(endpoint["graph"], mapping, values)
@@ -47,13 +47,14 @@ class Jobs:
             "endpoint_id": endpoint["id"],
             "endpoint_name": endpoint["name"],
             "status": "queued",
-            "parameters": values,
+            "parameters": _public_values(mapping, values),
             "output_nodes": mapping["outputs"],
             "outputs": [],
             "texts": [],
             "error": None,
             "created_at": now(),
             "finished_at": None,
+            "run_seconds": None,
         }
         _refuse(await self._host.run(job["id"], graph, mapping["outputs"]), graph, mapping)
         try:
@@ -127,6 +128,7 @@ class Jobs:
         changes = {"status": status}
         if status not in UNFINISHED:
             changes["finished_at"] = now()
+            changes["run_seconds"] = state.get("seconds")
         if status == "failed":
             changes["error"] = {"code": "run_failed", "message": state["error"]}
         if status == "succeeded":
@@ -145,28 +147,52 @@ class Jobs:
 
 
 def _values(mapping, given):
-    """A value for each of the endpoint's parameters."""
-    parameters = {p["name"]: p for p in mapping["parameters"]}
+    """A value for each parameter that callers can set, by name, given or default."""
+    shown = [p for p in mapping["parameters"] if not p["hidden"]]
+    shared = {p["name"]: p for p in shown if p["kind"]}
+    extra = {p["name"]: p for p in shown if not p["kind"]}
+    given = dict(given)
+    given_extra = given.pop("extra", {}) if extra else {}
+    if not isinstance(given_extra, dict):
+        raise Refused(400, "invalid_parameter", "extra must be an object.", "extra")
+    return {**_checked(shared, given, ""), **_checked(extra, given_extra, "extra.")}
+
+
+def _checked(parameters, given, prefix):
     for name, value in given.items():
         if name not in parameters:
-            known = ", ".join(parameters) or "none"
-            raise Refused(400, "unknown_parameter", f"This endpoint has no parameter {name}. It has: {known}.", name)
-        if not is_type(value, PARAMETERS[name]):
-            raise Refused(400, "invalid_parameter", f"{name} must be {PARAMETERS[name]}.", name)
+            known = ", ".join(prefix + n for n in parameters) or "none"
+            raise Refused(400, "unknown_parameter", f"There is no parameter {prefix}{name}. Known: {known}.", prefix + name)
+        problem = value_problem(parameters[name], value)
+        if problem:
+            raise Refused(400, "invalid_parameter", f"{prefix}{name} {problem}.", prefix + name)
     values = {name: given.get(name, p["default"]) for name, p in parameters.items()}
-    if "seed" in values and "seed" not in given:
-        values["seed"] = random.randint(0, _MAX_SEED)
+    for name, parameter in parameters.items():
+        if parameter["kind"] == "seed" and name not in given:
+            values[name] = _random_seed(parameter)
     return values
+
+
+def _random_seed(parameter):
+    lowest = parameter["minimum"] if parameter["minimum"] is not None else 0
+    highest = parameter["maximum"] if parameter["maximum"] is not None else max(_MAX_SEED, lowest)
+    return random.randint(math.ceil(lowest), math.floor(highest))
+
+
+def _public_values(mapping, values):
+    """The values in the shape callers send them."""
+    extra = {p["name"] for p in mapping["parameters"] if not p["kind"]} & values.keys()
+    shared = {name: value for name, value in values.items() if name not in extra}
+    return {**shared, "extra": {name: values[name] for name in values if name in extra}} if extra else shared
 
 
 def _refuse(errors, graph, mapping):
     if not errors:
         return
-    names = {(t["node"], t["input"]): p["name"] for p in mapping["parameters"] for t in p["targets"]}
-    for error in errors:
-        name = names.get((error["node"], error["input"]))
-        if name:
-            raise Refused(400, "invalid_parameter", f"ComfyUI refused {name}. {error['message']}", name)
+    refused = refused_parameter(errors, mapping)
+    if refused and not refused[0]["hidden"]:
+        name = refused[0]["name"] if refused[0]["kind"] else f"extra.{refused[0]['name']}"
+        raise Refused(400, "invalid_parameter", f"ComfyUI refused {name}. {refused[1]}", name)
     raise Refused(422, "invalid_graph", f"ComfyUI can't run this endpoint. {describe_errors(errors, graph)}")
 
 

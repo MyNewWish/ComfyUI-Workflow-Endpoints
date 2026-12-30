@@ -5,27 +5,30 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .access import Access
 from .api import add_api_routes
 from .catalog import LibraryTemplates, search
 from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
 from .jobs import Jobs
-from .mapping import TASKS
-from .requests import DownloadRequest, EndpointRequest, ModelRequest, SuggestionRequest, read
+from .requests import DownloadRequest, EndpointRequest, MappingRequest, ModelRequest, SuggestionRequest, read
 from .responses import PREFIX, reports_errors
 from .store import Store
 
 PAGE = Path(__file__).parent.parent / "web" / "page"
-PAGE_ASSETS = {"page.css", "page.js", "api.js", "converter.js", "downloads.js", "expose.js", "format.js"}
+PAGE_ASSETS = {f.name for f in PAGE.iterdir() if f.suffix in (".js", ".css")} - {"isolate.js"}
 
 
-def add_routes(routes, host, hugging_face=HUGGING_FACE):
+def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
+    routes = web.RouteTableDef()  # added to ComfyUI's at the end, behind the API key
     library = LibraryTemplates(host)
     store = Store(host.data_directory())
     endpoints = Endpoints(host, library, store)
     downloads = Downloads(host, hugging_face)
-    add_api_routes(routes, Jobs(host, store))
+    access = Access(store)
+    access.add_routes(routes)
+    add_api_routes(routes, endpoints, Jobs(host, store, endpoints))
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)
@@ -92,8 +95,7 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
     @reports_errors
     async def suggest_mapping(request):
         body = await read(request, SuggestionRequest)
-        mapping = await endpoints.suggest_mapping(body["template"], body["graph"])
-        return web.json_response({"mapping": mapping, "tasks": TASKS})
+        return web.json_response(await endpoints.suggest_mapping(body["template"], body["graph"]))
 
     @routes.get(PREFIX + "/admin/endpoints")
     @reports_errors
@@ -105,6 +107,19 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
     async def create_endpoint(request):
         body = await read(request, EndpointRequest)
         return web.json_response(await endpoints.create(body["template"], body["graph"], body["mapping"]), status=201)
+
+    @routes.get(PREFIX + "/admin/endpoints/{name}")
+    @reports_errors
+    async def edit_options(request):
+        return web.json_response(await endpoints.edit_options(request.match_info["name"]))
+
+    @routes.put(PREFIX + "/admin/endpoints/{name}")
+    @reports_errors
+    async def update_endpoint(request):
+        body = await read(request, MappingRequest)
+        return web.json_response(await endpoints.update(request.match_info["name"], body["mapping"]))
+
+    access.protect(routes, comfyui_routes)
 
 
 def _page_file(name):

@@ -28,7 +28,7 @@ import aiohttp
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from workflow_endpoints.mapping import suggest  # noqa: E402
+from workflow_endpoints.suggestion import suggest  # noqa: E402
 
 PORT = 8199
 SITE = f"http://127.0.0.1:{PORT}"

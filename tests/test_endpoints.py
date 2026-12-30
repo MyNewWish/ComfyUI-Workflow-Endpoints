@@ -148,7 +148,7 @@ class EndpointsTest(RouteTestCase):
         self.assertNotIn("sample.png", body["message"])
 
     async def test_a_bad_mapping_is_refused_and_names_the_parameter(self):
-        bad = {"name": "seed", "default": 1, "targets": [{"node": "404", "input": "seed"}]}
+        bad = {"name": "seed", "kind": "seed", "default": 1, "targets": [{"node": "404", "input": "seed"}]}
 
         status, body = await self.expose(parameters=[bad])
 
@@ -158,11 +158,72 @@ class EndpointsTest(RouteTestCase):
 
     async def test_defaults_that_are_not_plain_values_are_refused(self):
         for value in ("true", "NaN", "1e999", "null", "[1]"):
-            parameter = '{"name": "cfg", "default": %s, "targets": [{"node": "4", "input": "cfg"}]}' % value
+            parameter = '{"name": "cfg", "kind": "cfg", "default": %s, "targets": [{"node": "4", "input": "cfg"}]}' % value
             mapping = '{"task": "text-to-image", "outputs": ["6"], "parameters": [%s]}' % parameter
             body = '{"template": "tiny_image", "graph": %s, "mapping": %s}' % (json.dumps(text_to_image()), mapping)
             response = await self.client.post(ADMIN + "/endpoints", data=body)
-            self.assertEqual(response.status, 400, value)
+            self.assertIn(response.status, (400, 422), value)
+        self.assertEqual(await self.endpoints(), [])
+
+    async def edit(self, name="tiny_image", **changes):
+        response = await self.client.get(f"{ADMIN}/endpoints/{name}")
+        mapping = {**(await response.json())["mapping"], **changes}
+        response = await self.client.put(f"{ADMIN}/endpoints/{name}", json={"mapping": mapping})
+        return response.status, await response.json()
+
+    async def test_everything_that_can_be_mapped_is_offered(self):
+        await self.expose()
+        _, suggested = await self.suggestion()
+        response = await self.client.get(f"{ADMIN}/endpoints/tiny_image")
+        saved = await response.json()
+
+        for body in (suggested, saved):
+            self.assertEqual(body["outputs"], [{"node": "6", "title": "SaveMadeUpImage"}])
+            self.assertIn(
+                {"node": "4", "title": "MadeUpSampler", "input": "steps", "type": "integer", "value": 20}, body["inputs"]
+            )
+            self.assertEqual(body["kinds"][0], {"name": "prompt", "type": "string"})
+            self.assertIn("image-to-video", body["tasks"])
+
+    async def test_a_mapping_can_be_edited(self):
+        _, created = await self.expose()
+        words = {"name": "words", "kind": "prompt", "default": "a cat", "targets": [{"node": "1", "input": "text"}]}
+
+        status, edited = await self.edit(task="image-to-image", parameters=[words])
+
+        self.assertEqual((status, edited["id"]), (200, created["id"]))
+        self.assertEqual(await self.endpoints(), [edited])
+        self.assertEqual(edited["mapping"]["task"], "image-to-image")
+        self.assertEqual([(p["name"], p["type"]) for p in edited["mapping"]["parameters"]], [("words", "string")])
+
+    async def test_a_refused_edit_changes_nothing(self):
+        _, created = await self.expose()
+
+        status, body = await self.edit(outputs=["5"])
+
+        self.assertEqual((status, body["code"], body["param"]), (422, "invalid_mapping", "outputs"))
+        self.assertEqual(await self.endpoints(), [created])
+
+    async def test_a_default_that_comfyui_refuses_is_reported_before_saving(self):
+        await self.expose()
+
+        def too_wide(graph):
+            wide = graph["3"]["inputs"]["width"] > 1000
+            return [{"node": "3", "input": "width", "type": "value_bigger_than_max", "message": "Too wide"}] if wide else []
+
+        self.host.check = too_wide
+        width = {"name": "width", "kind": "width", "default": 2000, "targets": [{"node": "3", "input": "width"}]}
+
+        status, body = await self.edit(parameters=[width])
+
+        self.assertEqual((status, body["code"], body["param"]), (422, "invalid_mapping", "width"))
+        self.assertIn("Too wide", body["message"])
+
+    async def test_editing_an_endpoint_that_does_not_exist(self):
+        for method in ("GET", "PUT"):
+            body = {"mapping": {"task": "to-text", "parameters": [], "outputs": []}}
+            response = await self.client.request(method, f"{ADMIN}/endpoints/nothing", json=body)
+            self.assertEqual((response.status, (await response.json())["code"]), (404, "endpoint_not_found"))
 
     async def test_malformed_requests_are_refused(self):
         for body in ({}, [], {"template": "tiny_image", "graph": {"1": {}}, "mapping": {}}, {"template": "tiny_image", "graph": "x"}):

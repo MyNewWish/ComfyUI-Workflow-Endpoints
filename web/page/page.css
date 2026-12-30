@@ -25,6 +25,8 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 #search { width: min(320px, 80vw); }
 button { cursor: pointer; }
+textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; resize: vertical; }
+[aria-invalid="true"] { border-color: var(--bad); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #count { padding: 8px 0; color: var(--muted); }
 .message { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -54,10 +56,6 @@ dialog { width: min(760px, 94vw); max-height: 90vh; padding: 20px 24px; color: v
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog h2 { margin: 0 0 8px; font-size: 19px; }
 dialog h3 { margin: 18px 0 2px; font-size: 15px; }
-dialog table { width: 100%; border-collapse: collapse; font-size: 14px; }
-dialog th, dialog td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-dialog td.default { max-width: 260px; max-height: 60px; color: var(--muted); }
-dialog #outputs label { display: block; font-size: 14px; color: var(--text); }
 dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 0 0; padding: 0; }
 .hint { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .error { color: var(--bad); }
@@ -67,3 +65,39 @@ dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 
 #downloads ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
 #downloads li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) minmax(0, 1fr) 80px; gap: 12px; align-items: center; min-height: 40px; }
 #downloads .name { overflow-wrap: anywhere; }
+#access { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 20px; }
+#access button { padding: 3px 10px; font-size: 13px; }
+#expose { width: min(860px, 94vw); }
+#parameters, .targets { margin: 0; padding: 0; list-style: none; }
+#parameters > li { padding: 12px 0; border-top: 1px solid var(--line); }
+#parameters > .problem { box-shadow: -3px 0 0 var(--bad); }
+.settings { display: grid; grid-template-columns: 1.2fr 2fr 1fr 1fr; gap: 10px; margin-bottom: 8px; align-items: start; }
+.settings > *, .settings input, .settings textarea, .settings select { width: 100%; min-width: 0; }
+.targets li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 6px; }
+.targets select { flex: 1 1 300px; min-width: 0; }
+.fps { width: 90px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.row-actions .remove { margin-left: auto; }
+.shown, #outputs label { display: block; font-size: 14px; color: var(--text); }
+#add { display: flex; gap: 10px; align-items: end; padding-top: 12px; border-top: 1px solid var(--line); }
+#add label { flex: 1; min-width: 0; }
+#add select { width: 100%; }
+.endpoint .actions { display: flex; gap: 14px; align-items: center; }
+#login, #key { width: min(460px, 94vw); }
+#login input, #key input { width: 100%; }
+#key-remove { margin-right: auto; }
+#test-tab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 28px; padding-bottom: 40px; align-items: start; }
+#test-message { grid-column: 1 / -1; margin: 0; }
+#test-form { display: grid; gap: 14px; }
+#test-form p { margin: 0; }
+#test-fields { display: grid; gap: 14px; }
+.field { display: grid; gap: 4px; }
+.field p:empty { display: none; }
+.field > :not(label, p) { width: 100%; }
+#job p { margin: 0 0 8px; }
+#job-results { display: grid; gap: 16px; }
+#job-results figure { margin: 0; display: grid; gap: 6px; justify-items: start; }
+#job-results img, #job-results video { max-width: 100%; border-radius: 8px; }
+#job-results audio { width: 100%; }
+#job-results pre { margin: 0; padding: 12px 14px; white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 760px) { #test-tab, .settings { grid-template-columns: minmax(0, 1fr); } }

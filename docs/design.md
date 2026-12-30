@@ -176,6 +176,8 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 
 - An endpoint accepts only the parameters it supports. Unknown parameters return an error rather than being ignored.
 - `duration` is converted to the frame count the model accepts.
+- A renamed parameter keeps its shared meaning, so a renamed `seed` is still random when left out.
+- A hidden parameter always uses its default. Callers can't set it and don't see it.
 - If `seed` is left out, a random one is used and recorded.
 
 ## 10. REST API
@@ -261,6 +263,8 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 
 - Network access follows ComfyUI's `--listen` setting.
 - An optional API key protects our API, MCP and admin routes, including their `/api` copies. It does **not** protect ComfyUI's own routes, such as `/prompt`, and the UI says so.
+- Only a salted hash of the key is stored. Callers send the key in an `Authorization: Bearer` or `X-API-Key` header. The page exchanges it for a cookie, because images and videos can't send headers. Changing the key ends every other session.
+- Every route needs the key unless it is listed as open: the page, its scripts and styles, and the sign-in route.
 - Uploaded files are checked for type and size, and stored under generated names.
 
 ## 14. Build order

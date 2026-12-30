@@ -28,6 +28,14 @@ DEFINITIONS = {
     "SaveMadeUpImage": definition(True, images=["IMAGE", {}], filename_prefix=["STRING", {}]),
     "SaveMadeUpVideo": definition(True, video=["VIDEO", {}]),
     "MadeUpPeek": definition(True, images=["IMAGE", {}]),
+    "MadeUpFrames": definition(width=INT, height=INT, length=["INT", {"min": 1, "step": 4, "max": 1000}]),
+    "MadeUpClip": definition(images=["IMAGE", {}], fps=["FLOAT", {"min": 1.0, "max": 120.0}]),
+    "MadeUpFloat": definition(value=FLOAT),
+    "MadeUpSong": definition(words=TEXT, lyrics=TEXT, seconds=FLOAT),
+    "MadeUpTuning": definition(
+        shift=["FLOAT", {"min": 0.0, "max": 10.0}], mode=[["fast", "good"], {}], tiled=["BOOLEAN", {}],
+        look=["COMBO", {"options": ["warm", "cold"]}],
+    ),
     "MadeUpModel": definition(file=[["other.safetensors", "SDXL/a.safetensors"], {}]),
     "MadeUpPhoto": definition(image=[["a.png"], {"image_upload": True}]),
 }
@@ -49,3 +57,12 @@ def text_to_image():
         "6": node("SaveMadeUpImage", images=["5", 0], filename_prefix="x"),
         "9": node("MadeUpLoader"),
     }
+
+
+def text_to_video():
+    """81 frames at 16 a second."""
+    graph = text_to_image()
+    graph["3"] = node("MadeUpFrames", width=640, height=480, length=81)
+    graph["7"] = node("MadeUpClip", images=["5", 0], fps=16.0)
+    graph["6"] = node("SaveMadeUpVideo", video=["7", 0])
+    return graph

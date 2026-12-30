@@ -2,9 +2,9 @@
 
 import json
 import math
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
 
 from .errors import Refused
 
@@ -20,14 +20,30 @@ class GraphNode(BaseModel):
     inputs: dict
 
 
+class ToInteger(BaseModel):
+    to: Literal["integer"]
+
+
+class ToFrames(BaseModel):
+    to: Literal["frames"]
+    fps: StrictInt | FiniteNumber
+    step: StrictInt
+    offset: StrictInt
+
+
 class Target(BaseModel):
     node: str
     input: str
+    convert: Annotated[ToInteger | ToFrames, Field(discriminator="to")] | None = None
 
 
 class Parameter(BaseModel):
     name: str
-    default: StrictInt | FiniteNumber | StrictStr
+    kind: str | None = None
+    default: StrictBool | StrictInt | FiniteNumber | StrictStr
+    minimum: StrictInt | FiniteNumber | None = None
+    maximum: StrictInt | FiniteNumber | None = None
+    hidden: bool = False
     targets: list[Target]
 
 
@@ -35,6 +51,14 @@ class Mapping(BaseModel):
     task: str
     parameters: list[Parameter]
     outputs: list[str]
+
+
+class LoginRequest(BaseModel):
+    key: str
+
+
+class KeyRequest(BaseModel):
+    key: str | None
 
 
 class DownloadRequest(BaseModel):
@@ -51,8 +75,12 @@ class SuggestionRequest(BaseModel):
     graph: dict[str, GraphNode]
 
 
-class EndpointRequest(SuggestionRequest):
+class MappingRequest(BaseModel):
     mapping: Mapping
+
+
+class EndpointRequest(SuggestionRequest, MappingRequest):
+    pass
 
 
 async def read_object(request):

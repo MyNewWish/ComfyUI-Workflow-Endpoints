@@ -32,6 +32,11 @@ class RouteTestCase(AioHTTPTestCase):
         routes = web.RouteTableDef()
         add_routes(routes, self.host, self.hugging_face)
         app = web.Application()
+        # ComfyUI also serves every route under /api.
+        copies = web.RouteTableDef()
+        for route in routes:
+            copies.route(route.method, "/api" + route.path, **route.kwargs)(route.handler)
+        app.add_routes(copies)
         app.add_routes(routes)
         return app
 
@@ -57,6 +62,7 @@ class FakeHost:
         self.assets = set()
         self.models = set()  # (directory, name) of installed models that have no file
         self.library_missing = False
+        self.check = None  # finds objections to a graph, in place of errors
         self.errors = []  # what ComfyUI objects to in any graph
         self.checked = []  # graphs that were validated
         self.directory = tempfile.mkdtemp()
@@ -86,7 +92,7 @@ class FakeHost:
 
     async def validate(self, graph):
         self.checked.append(graph)
-        return copy.deepcopy(self.errors)
+        return self.check(graph) if self.check else copy.deepcopy(self.errors)
 
     async def run(self, job_id, graph, outputs):
         if not self.errors:

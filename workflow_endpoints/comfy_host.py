@@ -56,7 +56,7 @@ class ComfyHost:
     def job_state(self, job_id):
         """How a queued graph is doing, or None if ComfyUI has no record of it.
 
-        {status}, with error if it failed. If it succeeded, with outputs: {files, texts}
+        {status}, with seconds it ran for once it has ended, and error if it failed. If it succeeded, with outputs: {files, texts}
         by node ID, where each file is {filename, subfolder, type}.
         """
         queue = PromptServer.instance.prompt_queue
@@ -181,6 +181,11 @@ def _results(ui):
 def _ended(entry):
     """The outcome of a run in ComfyUI's history."""
     messages = dict((entry["status"] or {}).get("messages") or [])
+    times = [data["timestamp"] for data in messages.values() if "timestamp" in data]
+    return {"seconds": (max(times) - min(times)) / 1000 if times else None, **_outcome(entry, messages)}
+
+
+def _outcome(entry, messages):
     if "execution_interrupted" in messages:
         return {"status": "cancelled"}
     if (entry["status"] or {}).get("completed"):

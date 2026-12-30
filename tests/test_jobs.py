@@ -1,4 +1,7 @@
 import asyncio
+import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -28,6 +31,17 @@ class JobsTest(RouteTestCase):
         )
         self.assertEqual(response.status, 201)
 
+    async def edit(self, change):
+        """Change the endpoint's mapping with a function."""
+        path = "/workflow-endpoints/admin/endpoints/tiny_image"
+        mapping = (await (await self.client.get(path)).json())["mapping"]
+        change(mapping, {p["name"]: p for p in mapping["parameters"]})
+        response = await self.client.put(path, json={"mapping": mapping})
+        self.assertEqual(response.status, 200, await response.text())
+
+    async def describe(self):
+        return await (await self.client.get(f"{API}/templates/tiny_image")).json()
+
     async def submit(self, parameters=None, query="", name="tiny_image"):
         response = await self.client.post(f"{API}/templates/{name}/jobs{query}", json=parameters or {})
         return response.status, await response.json()
@@ -44,8 +58,8 @@ class JobsTest(RouteTestCase):
             await asyncio.sleep(0.01)
         self.fail(f"The job is {job}")
 
-    def finish(self, job_id, outputs):
-        self.host.queue[job_id] = {"status": "succeeded", "outputs": outputs}
+    def finish(self, job_id, outputs, seconds=None):
+        self.host.queue[job_id] = {"status": "succeeded", "outputs": outputs, "seconds": seconds}
 
     def save(self, name, content=b"picture", kind="output"):
         folder = Path(self.host.directory) / kind / "sub"
@@ -110,9 +124,10 @@ class JobsTest(RouteTestCase):
 
     async def test_text_results_are_returned(self):
         _, job = await self.submit()
-        self.finish(job["id"], {"6": result(texts=["a story"])})
+        self.finish(job["id"], {"6": result(texts=["a story"])}, seconds=1.5)
 
-        self.assertEqual((await self.until(job["id"], "succeeded"))["texts"], ["a story"])
+        done = await self.until(job["id"], "succeeded")
+        self.assertEqual((done["texts"], done["run_seconds"]), (["a story"], 1.5))
 
     async def test_waiting_returns_as_soon_as_the_job_ends(self):
         async def finish_soon():
@@ -206,6 +221,69 @@ class JobsTest(RouteTestCase):
             self.assertTrue(body["message"])
         self.assertEqual(self.host.runs, {})
 
+    async def test_endpoints_are_listed_and_described(self):
+        await self.edit(lambda mapping, p: (p["width"].update(minimum=64, maximum=1024), p["cfg"].update(hidden=True)))
+
+        described = await self.describe()
+
+        self.assertEqual((described["name"], described["task"]), ("tiny_image", "text-to-image"))
+        self.assertEqual([p["name"] for p in described["parameters"]], ["prompt", "negative_prompt", "width", "height", "seed", "steps"])
+        self.assertEqual(
+            described["parameters"][2],
+            {"name": "width", "kind": "width", "type": "integer", "default": 640, "minimum": 64, "maximum": 1024},
+        )
+        self.assertEqual(described["extra"], [])
+        response = await self.client.get(f"{API}/templates")
+        self.assertEqual((await response.json())["templates"], [described])
+        response = await self.client.get(f"{API}/templates/nothing")
+        self.assertEqual((response.status, (await response.json())["code"]), (404, "endpoint_not_found"))
+
+    async def test_limits_are_enforced_by_name(self):
+        await self.edit(lambda mapping, p: p["width"].update(minimum=64, maximum=1024))
+
+        for width, message in ((63, "width must be at least 64."), (1025, "width must be at most 1024.")):
+            status, body = await self.submit({"width": width})
+            self.assertEqual((status, body), (400, {"code": "invalid_parameter", "message": message, "param": "width"}))
+        self.assertEqual((await self.submit({"width": 64}))[0], 202)
+
+    async def test_a_hidden_parameter_keeps_its_default(self):
+        await self.edit(lambda mapping, p: p["seed"].update(hidden=True, default=11))
+
+        status, body = await self.submit({"seed": 5})
+        self.assertEqual((status, body["code"]), (400, "unknown_parameter"))
+        _, job = await self.submit()
+
+        self.assertNotIn("seed", job["parameters"])
+        self.assertEqual(self.host.runs[job["id"]][0]["4"]["inputs"]["seed"], 11)
+
+    async def test_a_renamed_seed_is_still_random(self):
+        await self.edit(lambda mapping, p: p["seed"].update(name="variation"))
+
+        seeds = {(await self.submit())[1]["parameters"]["variation"] for _ in range(3)}
+
+        self.assertEqual(len(seeds), 3)
+
+    async def test_template_specific_settings_are_under_extra(self):
+        def add(mapping, _):
+            target = {"node": "6", "input": "filename_prefix"}
+            mapping["parameters"].append({"name": "file_name", "kind": None, "default": "x", "targets": [target]})
+
+        await self.edit(add)
+
+        self.assertEqual((await self.describe())["extra"], [{"name": "file_name", "kind": None, "type": "string", "default": "x"}])
+        _, job = await self.submit({"seed": 1, "extra": {"file_name": "mine"}})
+        self.assertEqual(job["parameters"]["extra"], {"file_name": "mine"})
+        self.assertEqual(self.host.runs[job["id"]][0]["6"]["inputs"]["filename_prefix"], "mine")
+        self.assertEqual((await self.submit())[1]["parameters"]["extra"], {"file_name": "x"})
+        for given, code, param in (
+            ({"file_name": "x"}, "unknown_parameter", "file_name"),
+            ({"extra": {"prompt": "x"}}, "unknown_parameter", "extra.prompt"),
+            ({"extra": {"file_name": 3}}, "invalid_parameter", "extra.file_name"),
+            ({"extra": "x"}, "invalid_parameter", "extra"),
+        ):
+            status, body = await self.submit(given)
+            self.assertEqual((status, body["code"], body["param"]), (400, code, param))
+
     async def test_a_value_comfyui_refuses_names_the_parameter(self):
         self.host.errors = [{"node": "3", "input": "width", "type": "value_bigger_than_max", "message": "Value is too big"}]
 
@@ -257,6 +335,28 @@ class JobsTest(RouteTestCase):
 
         self.assertTrue(logs.output[0].isascii())
         self.assertEqual((status, body["code"]), (500, "internal_error"))
+
+    async def test_endpoints_from_the_first_version_still_work(self):
+        """That version had no kinds, limits or hidden parameters, and didn't measure runs."""
+        with closing(sqlite3.connect(Path(self.host.directory) / "workflow_endpoints.db")) as db, db:
+            mapping = {
+                "task": "text-to-image",
+                "parameters": [
+                    {"name": "seed", "type": "integer", "default": 7, "targets": [{"node": "4", "input": "seed"}]}
+                ],
+                "outputs": ["6"],
+            }
+            db.execute("UPDATE endpoints SET mapping = ?", (json.dumps(mapping),))
+            db.execute("ALTER TABLE jobs DROP COLUMN run_seconds")
+            db.execute("PRAGMA user_version = 0")
+
+        async with TestClient(TestServer(self.start_node())) as restarted:
+            response = await restarted.post(f"{API}/templates/tiny_image/jobs", json={"seed": 3})
+            job = await response.json()
+            described = await (await restarted.get(f"{API}/templates/tiny_image")).json()
+
+        self.assertEqual((response.status, job["parameters"]), (202, {"seed": 3}))
+        self.assertEqual(described["parameters"], [{"name": "seed", "kind": "seed", "type": "integer", "default": 7}])
 
     async def test_jobs_are_kept_and_unfinished_ones_fail_after_a_restart(self):
         _, finished = await self.submit()

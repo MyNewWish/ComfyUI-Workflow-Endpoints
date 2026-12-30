@@ -2,7 +2,7 @@
 
 Install ComfyUI's official templates, then call them from any app or AI agent.
 
-> **Status: early development.** You can browse templates, download their models, expose them and call them. See the [design](docs/design.md).
+> **Status: early development.** You can browse templates, download their models, expose them, test them and call them. See the [design](docs/design.md).
 
 A ComfyUI custom node that will:
 
@@ -38,6 +38,20 @@ curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_z_imag
 ```
 
 The answer is a job. If its `status` is still `queued` or `running` after `wait` seconds (300 at most), ask again at `/workflow-endpoints/v1/jobs/{id}`. When it is `succeeded`, each item in `outputs` has a `url` to download. To stop a job, `POST` to `/workflow-endpoints/v1/jobs/{id}/cancel`.
+
+`GET /workflow-endpoints/v1/templates` lists what is exposed, with each parameter's type, default and limits. Parameters listed under `extra` belong to that template only, and are sent inside an `extra` object.
+
+Under **Exposed**, **Edit** changes what callers can set and which results they get. **Test** runs an endpoint from the page.
+
+## Protect it with an API key
+
+Without a key, anyone who can reach ComfyUI can use the API and the page. **Set API key** at the top of the page changes that. Callers then send the key with each request:
+
+```
+curl -H "Authorization: Bearer YOUR_KEY" http://127.0.0.1:8188/workflow-endpoints/v1/templates
+```
+
+An `X-API-Key` header works too. The key doesn't protect ComfyUI's own routes, such as `/prompt`. If you lose the key, stop ComfyUI and delete the `api_key` row from the `settings` table in `__workflow_endpoints/workflow_endpoints.db`, in ComfyUI's user folder.
 
 ## Run the tests
 

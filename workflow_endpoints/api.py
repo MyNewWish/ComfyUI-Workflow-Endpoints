@@ -14,7 +14,17 @@ from .store import UNFINISHED
 MAX_WAIT = 300  # seconds
 
 
-def add_api_routes(routes, jobs):
+def add_api_routes(routes, endpoints, jobs):
+    @routes.get(PREFIX + "/v1/templates")
+    @reports_errors
+    async def list_templates(request):
+        return web.json_response({"templates": await endpoints.describe_all()})
+
+    @routes.get(PREFIX + "/v1/templates/{name}")
+    @reports_errors
+    async def describe_template(request):
+        return web.json_response(await endpoints.describe(request.match_info["name"]))
+
     @routes.post(PREFIX + "/v1/templates/{name}/jobs")
     @reports_errors
     async def submit(request):
@@ -84,6 +94,7 @@ def _public(job, request):
         "error": job["error"],
         "created_at": job["created_at"],
         "finished_at": job["finished_at"],
+        "run_seconds": job["run_seconds"],
     }
 
 
