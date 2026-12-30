@@ -10,9 +10,12 @@ import uuid
 from functools import cached_property
 from pathlib import Path
 
+import comfy.model_management
+import comfy.system_memory
 import execution
 import folder_paths
 import nodes
+import torch
 from server import PromptServer
 
 from .http import add_routes
@@ -113,6 +116,22 @@ class ComfyHost:
         exact = (m for m in listed if Path(m) == Path(name))
         elsewhere = (m for m in listed if Path(m).name == Path(name).name)
         return next(exact, None) or next(elsewhere, None)
+
+    def machine(self):
+        """The GPU that ComfyUI uses and the memory it has, as {gpu, vram_bytes, ram_bytes}. gpu is None without one."""
+        device = comfy.model_management.get_torch_device()
+        ram = comfy.system_memory.virtual_memory_total()
+        if device.type == "cpu":
+            return {"gpu": None, "vram_bytes": 0, "ram_bytes": ram}
+        if device.type == "mps":
+            return {"gpu": "Apple GPU, which shares the computer's memory", "vram_bytes": ram, "ram_bytes": 0}
+        name = torch.cuda.get_device_name(device) if device.type == "cuda" else comfy.model_management.get_torch_device_name(device)
+        return {"gpu": name, "vram_bytes": comfy.model_management.get_total_memory(device), "ram_bytes": ram}
+
+    def model_size(self, directory, name):
+        """The size in bytes of an installed model, or None."""
+        path = folder_paths.get_full_path(directory, name)
+        return Path(path).stat().st_size if path else None
 
     def model_folder(self, directory):
         """Where new models of this kind go, or None if ComfyUI doesn't know the kind."""

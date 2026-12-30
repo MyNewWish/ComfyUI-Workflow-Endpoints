@@ -65,6 +65,14 @@ class DownloadRequest(BaseModel):
     template: str
 
 
+class OverrideRequest(BaseModel):
+    allowed: StrictBool
+
+
+class DefaultRequest(BaseModel):
+    endpoint: str | None
+
+
 class ModelRequest(BaseModel):
     directory: str
     name: str
@@ -77,6 +85,14 @@ class SuggestionRequest(BaseModel):
 
 class MappingRequest(BaseModel):
     mapping: Mapping
+
+
+class GraphRequest(BaseModel):
+    graph: dict[str, GraphNode]
+
+
+class UpdateRequest(GraphRequest, MappingRequest):
+    pass
 
 
 class EndpointRequest(SuggestionRequest, MappingRequest):

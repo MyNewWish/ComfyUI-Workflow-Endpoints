@@ -27,6 +27,10 @@ class Access:
         self._saved = store.setting(_SETTING)  # {salt, hash} of the key, or None
         self._accepted = None  # a quick hash of the key, once it has been checked the slow way
 
+    @property
+    def needs_key(self):
+        return self._saved is not None
+
     def protect(self, table, routes):
         """Add the routes of a table, asking for the key on all but the open ones."""
         for route in table:
@@ -45,7 +49,7 @@ class Access:
         @routes.get(PREFIX + "/admin/key")
         @reports_errors
         async def has_key(request):
-            return web.json_response({"set": self._saved is not None})
+            return web.json_response({"set": self.needs_key})
 
         @routes.put(PREFIX + "/admin/key")
         @reports_errors
@@ -94,7 +98,7 @@ class Access:
         return True
 
     def _signed_in(self, request):
-        response = web.json_response({"set": self._saved is not None})
+        response = web.json_response({"set": self.needs_key})
         if self._saved:
             options = {"httponly": True, "samesite": "Strict", "secure": request.secure}
             response.set_cookie(_COOKIE, self._session(), max_age=_COOKIE_AGE, **options)

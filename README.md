@@ -2,7 +2,7 @@
 
 Install ComfyUI's official templates, then call them from any app or AI agent.
 
-> **Status: early development.** You can browse templates, download their models, expose them, test them and call them. See the [design](docs/design.md).
+> **Status: early development.** You can browse templates, download their models, expose them, keep them up to date, test them and call them. See the [design](docs/design.md).
 
 A ComfyUI custom node that will:
 
@@ -23,6 +23,19 @@ git clone https://github.com/MyNewWish/ComfyUI-Workflow-Endpoints.git
 
 Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/workflow-endpoints/` on ComfyUI's address.
 
+## Will it run on your GPU?
+
+Each template shows a level, based on its largest model file:
+
+| Level | Largest model |
+|---|---|
+| Fits | up to 85% of your GPU's memory |
+| Slow | up to your GPU's memory plus 60% of RAM |
+| Blocked | larger than that. **Use anyway** allows it for that template |
+| Works here | this version of the template has already run on your computer |
+
+It's an estimate: resolution and video length also use memory. Sizes of models you don't have yet come from Hugging Face. Known exceptions are listed in [`gpu_rules.json`](workflow_endpoints/gpu_rules.json).
+
 ## Models that need a Hugging Face account
 
 Accept the model's licence on Hugging Face, create an access token there, and set it as `HF_TOKEN` in the environment ComfyUI starts from. The token is sent only to Hugging Face and is never stored.
@@ -40,6 +53,20 @@ curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_z_imag
 The answer is a job. If its `status` is still `queued` or `running` after `wait` seconds (300 at most), ask again at `/workflow-endpoints/v1/jobs/{id}`. When it is `succeeded`, each item in `outputs` has a `url` to download. To stop a job, `POST` to `/workflow-endpoints/v1/jobs/{id}/cancel`.
 
 `GET /workflow-endpoints/v1/templates` lists what is exposed, with each parameter's type, default and limits. Parameters listed under `extra` belong to that template only, and are sent inside an `extra` object.
+
+The [OpenAPI](https://www.openapis.org/) spec at `/workflow-endpoints/v1/openapi.json` describes all of this for the endpoints you have now, so tools can generate a client from it.
+
+### Run a task instead of a template
+
+Under **Exposed**, **Make default** chooses which endpoint runs a task. Callers can then name the task, and you can change the template behind it later:
+
+```
+curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/tasks/text-to-image/jobs?wait=60" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "a red bicycle in the rain"}'
+```
+
+`template` in the answer says which endpoint ran.
 
 ### Send files
 
@@ -59,9 +86,13 @@ If you leave out an optional file, the template runs without it. Its sample file
 
 Files are kept in `workflow_endpoints` in ComfyUI's input folder, and can be up to ComfyUI's `--max-upload-size` (100 MB by default). Nothing removes them automatically.
 
-### Change or test an endpoint
+### Change, test, update or remove an endpoint
 
 Under **Exposed**, **Edit** changes what callers can set and which results they get. **Test** runs an endpoint from the page.
+
+An endpoint keeps running the version you exposed. When a ComfyUI update changes the template, **Update** converts the new version, carries your settings over, and lists what to check before you confirm.
+
+**Remove** stops an endpoint. Its models and past jobs are kept.
 
 ## Protect it with an API key
 

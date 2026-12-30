@@ -1,4 +1,4 @@
-// The dialog that turns a template into an endpoint, or edits one.
+// The dialog that turns a template into an endpoint, or edits or updates one.
 
 import { request } from "./api.js";
 import { convert } from "./converter.js";
@@ -24,6 +24,16 @@ export function edit(endpoint, done) {
     answer: await request(path),
     save: (mapping) => request(path, { mapping }, "PUT"),
   }));
+}
+
+/** Moves an endpoint to the installed version of its template. */
+export function update(endpoint, done) {
+  const path = `endpoints/${encodeURIComponent(endpoint.name)}/update`;
+  open(`Update ${endpoint.name}`, "Update", "Converting the new version. This can take a few seconds.", done, async () => {
+    const graph = await convert(await request(`templates/${encodeURIComponent(endpoint.name)}/workflow`));
+    const answer = await request(`${path}/suggestion`, { graph });
+    return { answer, save: (mapping) => request(path, { graph, mapping }) };
+  });
 }
 
 async function open(title, action, progress, done, prepare) {

@@ -24,8 +24,11 @@ class TemplatesTest(RouteTestCase):
         self.host.models.add(("checkpoints", "tiny.safetensors"))
         self.host.assets.add("tiny_image-1.webp")
 
+        found = await self.templates()
+
+        self.assertEqual(found[0].pop("fit")["level"], "unknown")
         self.assertEqual(
-            await self.templates(),
+            found,
             [
                 {
                     "name": "tiny_image",

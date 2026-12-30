@@ -29,11 +29,13 @@
         <button type="submit">Refresh</button>
         <span id="count" role="status"></span>
       </form>
+      <p id="machine" class="hint"></p>
       <p id="message" class="message" role="alert" hidden></p>
       <ul id="templates"></ul>
     </section>
     <section id="exposed-tab" hidden>
-      <p id="exposed-message" class="message" hidden></p>
+      <p class="hint">Apps can read what is exposed here from the <a href="v1/openapi.json" target="_blank">OpenAPI spec</a>.</p>
+      <p id="exposed-message" class="message" role="alert" hidden></p>
       <ul id="endpoints"></ul>
     </section>
     <section id="test-tab" hidden>
@@ -57,6 +59,7 @@
       <h2 id="expose-title"></h2>
       <p id="expose-status" role="status"></p>
       <div id="mapping" hidden>
+        <div id="review" class="message" hidden><p>Check these changes:</p><ul></ul></div>
         <label>Task <select id="task"></select></label>
         <h3>Parameters</h3>
         <p class="hint">Untick a parameter to always use its default. Remove it to keep the template's own value.</p>
@@ -73,6 +76,19 @@
       <menu>
         <button id="cancel" type="button">Cancel</button>
         <button id="confirm" type="submit" class="primary" disabled>Expose</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="remove" aria-labelledby="remove-title">
+    <form>
+      <h2 id="remove-title"></h2>
+      <p>Programs that call it will get an error. Its models and past jobs are kept.</p>
+      <p id="remove-default"></p>
+      <p id="remove-error" class="error" role="alert"></p>
+      <menu>
+        <button id="remove-cancel" type="button">Cancel</button>
+        <button id="remove-confirm" type="submit" class="primary">Remove</button>
       </menu>
     </form>
   </dialog>
@@ -137,6 +153,7 @@
         <h2></h2>
         <p class="meta"><span class="category"></span> <span class="size"></span></p>
         <p class="state"></p>
+        <details class="fit"><summary></summary><p class="reason"></p><p class="numbers"></p></details>
         <p class="description"></p>
         <details class="models"><summary></summary><ul></ul></details>
         <div class="actions"></div>
@@ -156,6 +173,7 @@
       <h2></h2>
       <p class="meta"></p>
       <p class="parameters"></p>
+      <p class="note"></p>
       <div class="actions"></div>
     </li>
   </template>

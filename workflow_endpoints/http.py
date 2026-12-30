@@ -12,8 +12,20 @@ from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
 from .files import Files
+from .fit import Fit
 from .jobs import Jobs
-from .requests import DownloadRequest, EndpointRequest, MappingRequest, ModelRequest, SuggestionRequest, read
+from .requests import (
+    DefaultRequest,
+    DownloadRequest,
+    EndpointRequest,
+    GraphRequest,
+    MappingRequest,
+    ModelRequest,
+    OverrideRequest,
+    SuggestionRequest,
+    UpdateRequest,
+    read,
+)
 from .responses import PREFIX, reports_errors
 from .store import Store
 
@@ -25,12 +37,13 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
     routes = web.RouteTableDef()  # added to ComfyUI's at the end, behind the API key
     library = LibraryTemplates(host)
     store = Store(host.data_directory())
-    endpoints = Endpoints(host, library, store)
+    fit = Fit(host, library, store, hugging_face)
+    endpoints = Endpoints(host, library, store, fit)
     downloads = Downloads(host, hugging_face)
     access = Access(store)
     access.add_routes(routes)
     files = Files(host)
-    add_api_routes(routes, endpoints, Jobs(host, store, endpoints, files), files)
+    add_api_routes(routes, endpoints, Jobs(host, store, endpoints, files), files, access)
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)
@@ -65,10 +78,32 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
         # Reads files, so it must not hold up ComfyUI's event loop.
         templates = await asyncio.to_thread(library.list)
         exposed = {e["name"] for e in await endpoints.list()}
-        templates = [{**t, "exposed": t["name"] in exposed} for t in templates]
+        fits = await asyncio.to_thread(fit.describe, templates)
+        templates = [{**t, "exposed": t["name"] in exposed, "fit": fits[t["name"]]} for t in templates]
         categories = list(dict.fromkeys(t["category"] for t in templates))
         matches = search(templates, request.query.get("category", ""), request.query.get("search", ""))
         return web.json_response({"categories": categories, "templates": matches})
+
+    @routes.post(PREFIX + "/admin/sizes")
+    @reports_errors
+    async def look_up_sizes(request):
+        """Asks Hugging Face for sizes that aren't known. Slow, so the page shows the templates first."""
+        return web.json_response({"found": await fit.look_up_sizes(await asyncio.to_thread(library.list))})
+
+    @routes.put(PREFIX + "/admin/templates/{name}/override")
+    @reports_errors
+    async def override_fit(request):
+        body = await read(request, OverrideRequest)
+        template = await asyncio.to_thread(library.get, request.match_info["name"])
+        await asyncio.to_thread(store.set_override, template["name"], body["allowed"])
+        return web.json_response(body)
+
+    @routes.put(PREFIX + "/admin/tasks/{task}/default")
+    @reports_errors
+    async def set_default(request):
+        body = await read(request, DefaultRequest)
+        await endpoints.set_default(request.match_info["task"], body["endpoint"])
+        return web.json_response(body)
 
     @routes.get(PREFIX + "/admin/templates/{name}/workflow")
     @reports_errors
@@ -83,6 +118,7 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
     @reports_errors
     async def download_models(request):
         body = await read(request, DownloadRequest)
+        await fit.check(await asyncio.to_thread(library.get, body["template"]))
         downloads.add(await asyncio.to_thread(library.missing_models, body["template"]))
         return web.json_response({"downloads": downloads.list()}, status=202)
 
@@ -117,9 +153,27 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
 
     @routes.put(PREFIX + "/admin/endpoints/{name}")
     @reports_errors
-    async def update_endpoint(request):
+    async def edit_endpoint(request):
         body = await read(request, MappingRequest)
-        return web.json_response(await endpoints.update(request.match_info["name"], body["mapping"]))
+        return web.json_response(await endpoints.edit(request.match_info["name"], body["mapping"]))
+
+    @routes.delete(PREFIX + "/admin/endpoints/{name}")
+    @reports_errors
+    async def remove_endpoint(request):
+        await endpoints.remove(request.match_info["name"])
+        return web.json_response({})
+
+    @routes.post(PREFIX + "/admin/endpoints/{name}/update/suggestion")
+    @reports_errors
+    async def suggest_update(request):
+        body = await read(request, GraphRequest)
+        return web.json_response(await endpoints.suggest_update(request.match_info["name"], body["graph"]))
+
+    @routes.post(PREFIX + "/admin/endpoints/{name}/update")
+    @reports_errors
+    async def update_endpoint(request):
+        body = await read(request, UpdateRequest)
+        return web.json_response(await endpoints.update(request.match_info["name"], body["graph"], body["mapping"]))
 
     access.protect(routes, comfyui_routes)
 

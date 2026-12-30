@@ -35,7 +35,8 @@ class FakeHuggingFace:
         self.gate = asyncio.Event()  # files are held back half-way until this is set
         self.gate.set()
         self.cdn_requests = []  # (Range, Authorization) of each request for a file's content
-        self.hub_tokens = []  # Authorization of each request to Hugging Face itself
+        self.hub_tokens = []  # Authorization of each request for a file to Hugging Face itself
+        self.size_tokens = []  # the same, for requests that only ask for the size
         self.drops = 0  # how many times the connection is cut half-way
         self.ranges = True
         self.garbled = False  # answers with something that isn't HTTP
@@ -58,7 +59,7 @@ class FakeHuggingFace:
     async def _redirect(self, request):
         name = request.match_info["name"]
         token = request.headers.get("Authorization")
-        self.hub_tokens.append(token)
+        (self.size_tokens if request.method == "HEAD" else self.hub_tokens).append(token)
         if self.garbled:
             request.transport.write(b"nonsense\r\n\r\n")
             request.transport.close()
@@ -373,6 +374,7 @@ class DownloadsTest(RouteTestCase):
         await self.until("a.safetensors", "done")
 
         self.assertEqual(self.remote.hub_tokens, ["Bearer hf_secret"])
+        self.assertEqual(self.remote.size_tokens, ["Bearer hf_secret"])
         self.assertEqual(self.remote.cdn_requests, [(None, None)])
 
     async def test_a_token_is_not_logged_when_the_answer_is_garbled(self):

@@ -77,7 +77,7 @@ REFERENCES = {
 
 KINDS = {**PARAMETERS, **dict.fromkeys(REFERENCES, "file")}
 
-_ABOVE_ZERO = ("duration", "fps")
+ABOVE_ZERO = ("duration", "fps")
 _LARGEST = 1e100  # larger numbers overflow when they are multiplied
 
 
@@ -296,7 +296,7 @@ def value_problem(parameter, value):
         return f"must be {parameter['type']}"
     if parameter["type"] == "number" and abs(value) > _LARGEST:
         return "is too large"
-    if parameter["kind"] in _ABOVE_ZERO and value <= 0:
+    if parameter["kind"] in ABOVE_ZERO and value <= 0:
         return "must be above 0"
     if parameter.get("minimum") is not None and value < parameter["minimum"]:
         return f"must be at least {parameter['minimum']}"

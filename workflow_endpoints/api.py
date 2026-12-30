@@ -8,6 +8,7 @@ from urllib.parse import quote
 from aiohttp import BodyPartReader, web
 
 from .errors import Refused
+from .openapi import describe_api
 from .requests import read_object
 from .responses import PREFIX, reports_errors
 from .store import UNFINISHED
@@ -24,7 +25,18 @@ _MEDIA_TYPES = {
 }
 
 
-def add_api_routes(routes, endpoints, jobs, files):
+def add_api_routes(routes, endpoints, jobs, files, access):
+    @routes.get(PREFIX + "/v1/openapi.json")
+    @reports_errors
+    async def openapi(request):
+        address = str(request.url.origin()) + _base(request) + "/v1"
+        return web.json_response(describe_api(await endpoints.describe_all(), address, access.needs_key))
+
+    @routes.post(PREFIX + "/v1/tasks/{task}/jobs")
+    @reports_errors
+    async def run_task(request):
+        return await run(request, await endpoints.default_for(request.match_info["task"]))
+
     @routes.post(PREFIX + "/v1/files")
     @reports_errors
     async def upload(request):
@@ -42,9 +54,12 @@ def add_api_routes(routes, endpoints, jobs, files):
 
     @routes.post(PREFIX + "/v1/templates/{name}/jobs")
     @reports_errors
-    async def submit(request):
+    async def run_template(request):
+        return await run(request, request.match_info["name"])
+
+    async def run(request, name):
         wait = _wait(request)
-        job = await jobs.submit(request.match_info["name"], await read_object(request))
+        job = await jobs.submit(name, await read_object(request))
         if wait:
             job = await jobs.wait(job["id"], wait)
         return web.json_response(_public(job, request), status=202 if job["status"] in UNFINISHED else 200)
@@ -102,9 +117,13 @@ def _wait(request):
     return seconds
 
 
-def _public(job, request):
+def _base(request):
     # ComfyUI serves every route under /api too, so links stay where the caller is.
-    base = request.path.split(PREFIX)[0] + PREFIX
+    return request.path.split(PREFIX)[0] + PREFIX
+
+
+def _public(job, request):
+    base = _base(request)
     outputs = [
         {
             "filename": file["filename"],

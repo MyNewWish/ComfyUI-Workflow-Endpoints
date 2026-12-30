@@ -348,7 +348,8 @@ class JobsTest(RouteTestCase):
                 "outputs": ["6"],
             }
             db.execute("UPDATE endpoints SET mapping = ?", (json.dumps(mapping),))
-            db.execute("ALTER TABLE jobs DROP COLUMN run_seconds")
+            for column in ("run_seconds", "template_version"):
+                db.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
             db.execute("PRAGMA user_version = 0")
 
         async with TestClient(TestServer(self.start_node())) as restarted:
@@ -369,6 +370,7 @@ class JobsTest(RouteTestCase):
             mapping = db.execute("SELECT mapping FROM endpoints").fetchone()[0]
         change(
             ("ALTER TABLE jobs DROP COLUMN run_seconds",),
+            ("ALTER TABLE jobs DROP COLUMN template_version",),
             ("PRAGMA user_version = 0",),
             ("UPDATE endpoints SET mapping = 'damaged'",),
         )

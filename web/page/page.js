@@ -1,7 +1,10 @@
 import { showAccess } from "./access.js";
 import { request } from "./api.js";
+import { button } from "./button.js";
 import { download, watchDownloads } from "./downloads.js";
-import { edit, expose } from "./expose.js";
+import { expose } from "./expose.js";
+import { showExposed } from "./exposed.js";
+import { describeMachine, showFit } from "./fit.js";
 import { formatSize } from "./format.js";
 import { showTest } from "./test.js";
 
@@ -15,7 +18,7 @@ const STATES = {
 
 let latest = 0;
 
-async function loadTemplates() {
+async function loadTemplates(keepMessage = false) {
   const mine = ++latest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
@@ -24,7 +27,7 @@ async function loadTemplates() {
     const body = await request(`templates?${query}`);
     if (mine !== latest) return; // a newer search has started
     showCategories(body.categories);
-    showTemplates(body.templates);
+    showTemplates(body.templates, keepMessage === true);
   } catch (error) {
     if (mine !== latest) return;
     $("templates").replaceChildren();
@@ -45,9 +48,10 @@ function showCategories(categories) {
   select.value = categories.includes(selected) ? selected : "";
 }
 
-function showTemplates(templates) {
+function showTemplates(templates, keepMessage) {
   $("count").textContent = templates.length === 1 ? "1 template" : `${templates.length} templates`;
-  showMessage(templates.length ? "" : "No templates match. Try another search or category.");
+  $("machine").textContent = templates.length ? describeMachine(templates[0].fit.machine) : "";
+  if (!keepMessage || !templates.length) showMessage(templates.length ? "" : "No templates match. Try another search or category.");
   $("templates").replaceChildren(...templates.map(card));
 }
 
@@ -68,80 +72,71 @@ function card(template) {
     image.loading = "lazy";
     item.querySelector(".thumb").append(image);
   }
+  showFit(item.querySelector(".fit"), template.fit);
   showModels(item.querySelector(".models"), template.models);
   item.querySelector(".actions").append(...actions(template));
   return item;
 }
 
 function actions(template) {
+  const { fit } = template;
+  const found = [];
   if (template.exposed) {
     const link = document.createElement("a");
     link.href = "#exposed";
     link.textContent = "Exposed";
-    return [link];
+    found.push(link);
   }
-  if (template.state === "ready") {
-    return [
+  const isReady = template.state === "ready";
+  if (isReady && template.exposed) return found;
+  if (fit.level === "blocked" && !fit.overridden) return [...found, button("Use anyway", () => allow(template, true))];
+  if (isReady) {
+    found.push(
       button("Expose", () =>
         expose(template, () => {
           location.hash = "exposed";
         }),
       ),
-    ];
-  }
-  if (template.models.some((model) => model.problem)) {
+    );
+  } else if (template.models.some((model) => model.problem)) {
     const note = document.createElement("p");
     note.className = "hint";
     note.textContent = "Some models can't be downloaded here. Open the model list to see why.";
-    return [note];
+    found.push(note);
+  } else {
+    found.push(button("Download models", () => startDownload(template)));
   }
-  return [
-    button("Download models", async () => {
-      try {
-        await download(template);
-        showMessage("");
-      } catch (error) {
-        showMessage(`The download could not start. ${error.message}`);
-      }
-    }),
-  ];
+  if (fit.level === "blocked") found.push(button("Block again", () => allow(template, false)));
+  return found;
 }
 
-function button(text, action) {
-  const element = document.createElement("button");
-  element.type = "button";
-  element.textContent = text;
-  element.addEventListener("click", action);
-  return element;
-}
-
-async function loadEndpoints() {
+async function startDownload(template) {
   try {
-    const { endpoints } = await request("endpoints");
-    $("endpoints").replaceChildren(...endpoints.map(endpointItem));
-    showExposedMessage(endpoints.length ? "" : "Nothing is exposed yet. Expose a template that is ready to use.");
+    await download(template);
+    showMessage("");
   } catch (error) {
-    $("endpoints").replaceChildren();
-    showExposedMessage(`Endpoints could not be loaded. ${error.message}`);
+    showMessage(`The download could not start. ${error.message}`);
+    loadTemplates(true); // the reason may be a size that wasn't known yet
   }
 }
 
-function showExposedMessage(text) {
-  $("exposed-message").textContent = text;
-  $("exposed-message").hidden = !text;
+async function allow(template, allowed) {
+  try {
+    await request(`templates/${encodeURIComponent(template.name)}/override`, { allowed }, "PUT");
+    loadTemplates();
+  } catch (error) {
+    showMessage(`This could not be changed. ${error.message}`);
+  }
 }
 
-function endpointItem(endpoint) {
-  const item = $("endpoint").content.cloneNode(true);
-  const names = endpoint.mapping.parameters.filter((parameter) => !parameter.hidden).map((parameter) => parameter.name);
-  item.querySelector("h2").textContent = endpoint.name;
-  item.querySelector(".meta").textContent = endpoint.mapping.task;
-  item.querySelector(".parameters").textContent = names.length ? `Parameters: ${names.join(", ")}` : "No parameters";
-  const test = document.createElement("a");
-  test.href = `#test/${encodeURIComponent(endpoint.name)}`;
-  test.textContent = "Test";
-  item.querySelector(".actions").append(button("Edit", () => edit(endpoint, loadEndpoints)), test);
-  return item;
+/** Sizes of models that aren't installed come from Hugging Face, which takes a while the first time. */
+async function lookUpSizes() {
+  try {
+    const { found } = await request("sizes", undefined, "POST");
+    if (found && !$("templates-tab").hidden) loadTemplates(true);
+  } catch {
+    // The sizes stay unknown, which the cards show.
+  }
 }
 
 function showTab() {
@@ -152,7 +147,7 @@ function showTab() {
     if (link.hash === `#${tab}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (tab === "exposed") return loadEndpoints();
+  if (tab === "exposed") return showExposed();
   if (tab === "test") return showTest(detail && decodeURIComponent(detail));
   return loadTemplates();
 }
@@ -190,4 +185,5 @@ $("filters").addEventListener("submit", (event) => {
 window.addEventListener("hashchange", showTab);
 showTab();
 watchDownloads(loadTemplates);
+lookUpSizes();
 showAccess();

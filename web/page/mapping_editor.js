@@ -18,8 +18,21 @@ export function showMapping(answer) {
       return label;
     }),
   );
+  showReview(answer.review ?? []);
   drawParameters();
   $("mapping").hidden = false;
+}
+
+/** Lists what changed when a mapping was carried over to a new version of its template. */
+function showReview(review) {
+  $("review").hidden = !review.length;
+  $("review").querySelector("ul").replaceChildren(
+    ...review.map(({ param, message }) => {
+      const item = document.createElement("li");
+      item.textContent = param ? `${param}: ${message}` : message;
+      return item;
+    }),
+  );
 }
 
 export function readMapping() {

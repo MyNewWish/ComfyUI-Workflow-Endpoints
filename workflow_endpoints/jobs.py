@@ -70,6 +70,7 @@ class Jobs:
             "id": str(uuid.uuid4()),
             "endpoint_id": endpoint["id"],
             "endpoint_name": endpoint["name"],
+            "template_version": endpoint["template_version"],
             "status": "queued",
             "parameters": parameters,
             "output_nodes": mapping["outputs"],

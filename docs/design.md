@@ -105,8 +105,10 @@ The check compares the largest single model file with the machine, because Comfy
 On a 16 GB card with 64 GB of RAM, that is about 13.6 GB and 54 GB.
 
 - These numbers are estimates to tune with real runs. They ignore resolution and video length, which also use VRAM.
-- Known rules live in one JSON file, for exceptions such as a GPU that lacks support for a format.
-- A successful test run replaces the estimate with "works here" and the measured time.
+- Known rules live in one JSON file, for exceptions such as a GPU that lacks support for a format. They come before the estimate. The file starts empty.
+- Sizes come from the installed file, or from Hugging Face, which is asked once per file. If a size is unknown, the template is allowed with a warning.
+- Without a GPU, templates are slow, or blocked above 60% of RAM. On Apple computers the GPU shares all RAM.
+- A successful test run of the same template version replaces the estimate with "works here" and the measured time.
 
 ## 7. Exposing
 
@@ -143,6 +145,12 @@ A list such as `images` has one loader for each file, in order. Its minimum says
 ### Updates
 
 An exposed graph is frozen. When the installed template changes, the UI shows "Update available". On re-expose, mappings carry over where nodes still match, and the rest are flagged for review.
+
+- A node matches if its ID and type are the same. A parameter whose node is gone gets the suggested node, or is left out.
+- A default the user never changed follows the template. One they did change stays.
+- The version is a hash of the template's content, so a new package alone is not an update.
+- If the template no longer exists, the endpoint keeps working and says so.
+- Removing an endpoint keeps its models and jobs. It stops being the default of its task.
 
 ## 8. Custom workflows and predefined templates
 
@@ -191,7 +199,7 @@ All paths start with `/workflow-endpoints`.
 |---|---|
 | `GET /v1/openapi.json` | OpenAPI spec, generated from the current endpoints |
 | `GET /v1/templates` | List exposed endpoints, both official and custom |
-| `GET /v1/templates/{id}` | Parameters, limits and defaults |
+| `GET /v1/templates/{id}` | Parameters, limits, defaults and results |
 | `GET /v1/templates/{id}/guide.md` | AI guide |
 | `POST /v1/templates/{id}/jobs` | Run an endpoint |
 | `POST /v1/tasks/{task}/jobs` | Run the default endpoint for a task |

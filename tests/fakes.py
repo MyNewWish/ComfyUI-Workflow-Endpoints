@@ -53,6 +53,9 @@ def workflow(*nodes, subgraphs=()):
     return {"nodes": list(nodes), "definitions": {"subgraphs": list(subgraphs)}}
 
 
+GB = 10**9
+
+
 class FakeHost:
     """A ComfyUI with a scripted template library and model folders."""
 
@@ -62,6 +65,8 @@ class FakeHost:
         self.assets = set()
         self.models = set()  # (directory, name) of installed models that have no file
         self.library_missing = False
+        self.hardware = {"gpu": "Made-up GPU", "vram_bytes": 16 * GB, "ram_bytes": 64 * GB}
+        self.model_sizes = {}  # (directory, name): bytes, for installed models that have no file
         self.check = None  # finds objections to a graph, in place of errors
         self.errors = []  # what ComfyUI objects to in any graph
         self.checked = []  # graphs that were validated
@@ -143,6 +148,15 @@ class FakeHost:
         if (folder / name).is_file():
             return name
         return next((str(f.relative_to(folder)) for f in folder.rglob("*") if f.name == Path(name).name), None)
+
+    def machine(self):
+        if isinstance(self.hardware, Exception):
+            raise self.hardware
+        return self.hardware
+
+    def model_size(self, directory, name):
+        path = self.model_folder(directory) / name
+        return path.stat().st_size if path.is_file() else self.model_sizes.get((directory, name))
 
     def model_folder(self, directory):
         if directory not in ("checkpoints", "vae"):

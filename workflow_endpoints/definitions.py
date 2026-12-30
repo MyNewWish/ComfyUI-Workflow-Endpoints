@@ -39,6 +39,22 @@ def choices(spec):
     return list(spec[1].get("options") or [])
 
 
+def link_types(graph, definitions, node_id):
+    """The types of what is connected to a node."""
+    for name, value in graph[node_id]["inputs"].items():
+        if is_link(value):
+            yield from str(input_spec(graph, definitions, node_id, name)[0]).split(",")
+
+
+def output_type(graph, definitions, node_id):
+    """What an output node produces: image, video, audio, model, text or other."""
+    types = set(link_types(graph, definitions, node_id))
+    if any("3D" in t or "MESH" in t for t in types):
+        return "model"
+    known = {"VIDEO": "video", "IMAGE": "image", "MASK": "image", "AUDIO": "audio", "STRING": "text", "*": "text"}
+    return next((name for link_type, name in known.items() if link_type in types), "other")
+
+
 def is_link(value):
     return isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and isinstance(value[1], int)
 

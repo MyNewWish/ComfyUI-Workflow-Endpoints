@@ -3,7 +3,7 @@
 Rules look at input names, types, links and titles, never at the name of a template.
 """
 
-from .definitions import choices, file_kind, input_spec, input_type, is_link, is_output, needs_file, title, upstream
+from .definitions import choices, file_kind, input_spec, input_type, is_link, is_output, link_types, needs_file, title, upstream
 from .mapping import PARAMETERS, REFERENCES, least_files, references, target_problem, usual_reference
 
 _PROMPT_INPUTS = ("text", "prompt", "caption", "tags", "value")
@@ -21,7 +21,7 @@ def suggest(graph, definitions):
         targets = [t for t in search.targets(kind) if (t["node"], t["input"]) not in used]
         used += [(t["node"], t["input"]) for t in targets]
         if targets:
-            default = _in_seconds(_value(graph, targets[0]), targets[0].get("convert"))
+            default = default_for(graph, targets[0])
             parameters.append({"name": kind, "kind": kind, "type": value_type, "default": default, "targets": targets})
     outputs = search.outputs()
     mapping = {"task": search.task(outputs), "parameters": parameters + search.references(outputs), "outputs": outputs}
@@ -82,7 +82,7 @@ class _Search:
         return [n for n in found if self._graph[n]["class_type"].startswith("Save")] or found
 
     def task(self, outputs):
-        types = {t for n in outputs for t in self._link_types(n)}
+        types = {t for n in outputs for t in link_types(self._graph, self._definitions, n)}
         uploads = self._uploads()
         if any("3D" in t or "MESH" in t for t in types):
             return "to-3d"
@@ -163,7 +163,7 @@ class _Search:
             self._number(n, name)
             for n in self._upstream(self._samplers)
             for name in _SECONDS_INPUTS
-            if not {"VIDEO", "AUDIO"} & set(self._link_types(n))  # those cut a file that callers send
+            if not {"VIDEO", "AUDIO"} & set(link_types(self._graph, self._definitions, n))  # those cut a file that callers send
         ]
         return self._agreed(seconds) or self._agreed(self._frames(sampler) for sampler in self._first_samplers)
 
@@ -338,11 +338,6 @@ class _Search:
                 ignored.add("negative" if side == "positive" else "positive")
             queue += [value[0] for name, value in inputs.items() if name not in ignored and is_link(value)]
 
-    def _link_types(self, node_id):
-        for name, value in self._graph[node_id]["inputs"].items():
-            if is_link(value):
-                yield from str(input_spec(self._graph, self._definitions, node_id, name)[0]).split(",")
-
     def _uploads(self):
         return {
             file_kind(self._graph, self._definitions, node_id, name)
@@ -355,7 +350,9 @@ def _value(graph, target):
     return graph[target["node"]]["inputs"][target["input"]]
 
 
-def _in_seconds(value, convert):
+def default_for(graph, target):
+    """The template's own value for an input, in the unit callers use."""
+    value, convert = _value(graph, target), target.get("convert")
     if convert and convert["to"] == "frames":
         return round(value / convert["fps"], 2)
     return value

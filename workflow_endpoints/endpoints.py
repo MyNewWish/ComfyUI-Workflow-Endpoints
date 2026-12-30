@@ -1,10 +1,12 @@
 """Turning a template into an endpoint."""
 
 import asyncio
+import logging
 import uuid
 
-from .definitions import choices, file_kind, input_spec
-from .errors import Refused
+from .carry_over import carry_over
+from .definitions import choices, file_kind, input_spec, output_type, title
+from .errors import Refused, explain
 from .mapping import (
     KINDS,
     REFERENCES,
@@ -21,27 +23,40 @@ from .mapping import (
 from .store import NameTaken, now
 from .suggestion import candidates, suggest
 
+log = logging.getLogger("workflow_endpoints")
+
 RESERVED_PREFIXES = ("predefined_", "custom_")
 
 
 class Endpoints:
-    def __init__(self, host, library, store):
+    def __init__(self, host, library, store, fit):
         self._host = host
         self._library = library
         self._store = store
+        self._fit = fit
 
     async def list(self):
-        return [_summary(e) for e in await asyncio.to_thread(self._store.endpoints)]
+        return await asyncio.to_thread(self._summaries, self._store.endpoints())
 
     async def suggest_mapping(self, template_name, graph):
         """A mapping to confirm, with everything else that can be chosen."""
-        template = await self._usable_template(template_name)
+        graph, definitions = await self._runnable(await self._usable_template(template_name), graph)
+        return {"mapping": suggest(graph, definitions), **_options(graph, definitions)}
+
+    async def suggest_update(self, name, graph):
+        """Like suggest_mapping, but with an endpoint's mapping carried over to the new graph, and what to review."""
+        endpoint = await self.get(name)
+        graph, definitions = await self._runnable(await self._usable_template(name), graph)
+        old_types = self._definitions(endpoint["graph"])
+        mapping, review = carry_over(endpoint["graph"], endpoint["mapping"], graph, {**old_types, **definitions})
+        return {"mapping": mapping, "review": review, **_options(graph, definitions)}
+
+    async def _runnable(self, template, graph):
         graph = self._with_installed_names(graph, template["models"])
         errors = await self._objections(graph)
         if errors:
             raise _cannot_run(errors, graph)
-        definitions = self._definitions(graph)
-        return {"mapping": suggest(graph, definitions), **_options(graph, definitions)}
+        return graph, self._definitions(graph)
 
     async def create(self, template_name, graph, mapping):
         template = await self._usable_template(template_name)
@@ -61,7 +76,7 @@ class Endpoints:
             await asyncio.to_thread(self._store.add_endpoint, endpoint)
         except NameTaken:
             raise Refused(409, "already_exposed", f"{template_name} is already exposed.") from None
-        return _summary(endpoint)
+        return (await asyncio.to_thread(self._summaries, [endpoint]))[0]
 
     async def get(self, name):
         endpoint = await asyncio.to_thread(self._store.endpoint, name)
@@ -75,28 +90,100 @@ class Endpoints:
         graph = endpoint["graph"]
         return {"mapping": endpoint["mapping"], **_options(graph, self._definitions(graph))}
 
-    async def update(self, name, mapping):
+    async def edit(self, name, mapping):
         endpoint = await self.get(name)
-        mapping = await self._checked(endpoint["graph"], mapping)
-        await asyncio.to_thread(self._store.update_mapping, endpoint["id"], mapping)
-        return _summary({**endpoint, "mapping": mapping})
+        return await self._change(endpoint, mapping=await self._checked(endpoint["graph"], mapping))
+
+    async def update(self, name, graph, mapping):
+        """Move an endpoint to the installed version of its template."""
+        endpoint = await self.get(name)
+        template = await self._usable_template(name)
+        graph = self._with_installed_names(graph, template["models"])
+        mapping = await self._checked(graph, mapping)
+        version = await asyncio.to_thread(self._library.version, name)
+        return await self._change(endpoint, graph=graph, mapping=mapping, template_version=version)
+
+    async def _change(self, endpoint, **changes):
+        await asyncio.to_thread(self._store.update_endpoint, endpoint["id"], **changes)
+        return (await asyncio.to_thread(self._summaries, [{**endpoint, **changes}]))[0]
+
+    async def remove(self, name):
+        """Its models and jobs stay."""
+        endpoint = await self.get(name)
+        await asyncio.to_thread(self._store.remove_endpoint, endpoint["id"])
+
+    async def set_default(self, task, name):
+        """Choose the endpoint that runs a task, or none."""
+        _check_task(task)
+        endpoint = await self.get(name) if name is not None else None
+        if endpoint and endpoint["mapping"]["task"] != task:
+            raise Refused(409, "wrong_task", f"{name} does {endpoint['mapping']['task']}, not {task}.", "endpoint")
+        await asyncio.to_thread(self._store.set_task_default, task, endpoint and endpoint["id"])
+
+    async def default_for(self, task):
+        """The name of the endpoint that runs a task."""
+        _check_task(task)
+        chosen = (await asyncio.to_thread(self._store.task_defaults)).get(task)
+        for endpoint in await asyncio.to_thread(self._store.endpoints):
+            if endpoint["id"] == chosen:
+                return endpoint["name"]
+        message = f"No default is chosen for {task}. Choose one on the Exposed tab, or name a template."
+        raise Refused(409, "no_default_endpoint", message)
+
+    def _summaries(self, endpoints):
+        """What the page shows about endpoints. Reads files, so call it in a thread."""
+        defaults = set(self._store.task_defaults().values())
+        states = self._template_states(endpoints)
+        return [
+            {
+                **{key: value for key, value in e.items() if key != "graph"},
+                "default": e["id"] in defaults,
+                "template_state": states[e["id"]],
+            }
+            for e in endpoints
+        ]
+
+    def _template_states(self, endpoints):
+        """How the installed template of each endpoint compares: current, update_available, gone or unknown."""
+        try:
+            present = self._library.has([e["name"] for e in endpoints]) if endpoints else set()
+        except Refused:
+            return {e["id"]: "unknown" for e in endpoints}
+        states = {}
+        for endpoint in endpoints:
+            state = "gone"
+            if endpoint["name"] in present:
+                try:
+                    is_same = self._library.version(endpoint["name"]) == endpoint["template_version"]
+                    state = "current" if is_same else "update_available"
+                except Exception as error:
+                    log.warning("Can't read template %a: %a", endpoint["name"], explain(error))
+                    state = "unknown"
+            states[endpoint["id"]] = state
+        return states
 
     async def describe(self, name):
         """What callers need to know about an endpoint."""
-        return self._describe(await self.get(name))
+        endpoint = await self.get(name)
+        return self._describe(endpoint, await asyncio.to_thread(self._store.task_defaults))
 
     async def describe_all(self):
-        return [self._describe(e) for e in await asyncio.to_thread(self._store.endpoints)]
+        defaults = await asyncio.to_thread(self._store.task_defaults)
+        return [self._describe(e, defaults) for e in await asyncio.to_thread(self._store.endpoints)]
 
-    def _describe(self, endpoint):
+    def _describe(self, endpoint, defaults):
         graph, mapping = endpoint["graph"], endpoint["mapping"]
         definitions = self._definitions(graph)
         shared, extra = public_parameters(mapping)
         return {
             "name": endpoint["name"],
             "task": mapping["task"],
+            "default": defaults.get(mapping["task"]) == endpoint["id"],
             "parameters": [_public_parameter(p, graph, definitions) for p in shared],
             "extra": [_public_parameter(p, graph, definitions) for p in extra],
+            "outputs": [
+                {"title": title(graph[n]), "type": output_type(graph, definitions, n)} for n in mapping["outputs"]
+            ],
         }
 
     async def _checked(self, graph, mapping):
@@ -119,6 +206,7 @@ class Endpoints:
 
     async def _usable_template(self, name):
         template = await asyncio.to_thread(self._library.get, name)
+        await self._fit.check(template)
         missing = [f"{m['directory']}/{m['name']}" for m in template["models"] if not m["installed"]]
         if missing:
             raise Refused(409, "models_missing", f"These models are missing: {', '.join(missing)}.")
@@ -133,6 +221,11 @@ class Endpoints:
     async def _objections(self, graph):
         definitions = self._definitions(graph)
         return [e for e in await self._host.validate(graph) if not _is_missing_sample(e, graph, definitions)]
+
+
+def _check_task(task):
+    if task not in TASKS:
+        raise Refused(404, "task_not_found", f"There is no task {task}. Known: {', '.join(TASKS)}.")
 
 
 def _cannot_run(errors, graph):
@@ -189,7 +282,3 @@ def _describe(error, graph):
     node = graph.get(error["node"])
     message = error["message"].rstrip(".") + "."
     return f"{node['class_type']} (node {error['node']}): {message}" if node else message
-
-
-def _summary(endpoint):
-    return {key: value for key, value in endpoint.items() if key != "graph"}

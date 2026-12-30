@@ -214,6 +214,46 @@ class Downloads:
         raise DownloadFailed("Hugging Face redirected too many times.")
 
 
+async def look_up_sizes(hugging_face, urls):
+    """The sizes in bytes that Hugging Face gives for files, by link. Those it doesn't give are left out."""
+    found, turns = {}, asyncio.Semaphore(16)
+    offline = False
+
+    async def look_up(session, link):
+        nonlocal offline
+        async with turns:
+            if offline:
+                return
+            try:
+                size = await _look_up_size(session, URL(hugging_face), link)
+            except aiohttp.ClientConnectorError as error:
+                offline = True  # so that hundreds of files don't each wait for this
+                log.warning("Can't look up model sizes: %a", explain(error))
+            except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                log.info("Can't look up the size of a model: %a", explain(error))
+            else:
+                if size:
+                    found[link] = size
+
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), trust_env=True) as session:
+        await asyncio.gather(*(look_up(session, link) for link in urls))
+    return found
+
+
+async def _look_up_size(session, hugging_face, link):
+    url = hugging_face.join(URL(urlsplit(link).path, encoded=True))
+    remote = _Remote()
+    for _ in range(5):
+        async with session.head(url, headers=_authorization(), allow_redirects=False) as response:
+            remote.read(response)
+            if remote.size or response.status not in _REDIRECTS:
+                return remote.size
+            url = url.join(URL(response.headers["Location"], encoded=True))
+        if url.origin() != hugging_face.origin():
+            return None  # the token must not go there
+    return None
+
+
 class _Remote:
     """What Hugging Face says about a file, on the way to its content."""
 
@@ -275,10 +315,10 @@ def _check_space(target, size, received):
     free = shutil.disk_usage(target.parent).free
     needed = (size or 0) - received
     if needed > free:
-        raise DownloadFailed(f"This file needs {_size(needed)}, but its drive has only {_size(free)} free.")
+        raise DownloadFailed(f"This file needs {format_size(needed)}, but its drive has only {format_size(free)} free.")
 
 
-def _size(number):
+def format_size(number):
     return f"{number / 1e9:.1f} GB" if number >= 1e9 else f"{number / 1e6:.0f} MB"
 
 

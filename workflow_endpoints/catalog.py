@@ -19,17 +19,10 @@ class LibraryTemplates:
     def __init__(self, host):
         self._host = host
         self._models_by_template = {}
+        self._versions = {}
 
     def list(self):
-        try:
-            index = self._host.library_index()
-        except Exception as error:
-            log.error("Can't read the ComfyUI templates package: %a", str(error))
-            raise Refused(
-                503,
-                "library_unavailable",
-                "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
-            ) from error
+        index = self._index()
         templates = []
         for group in index:
             for entry in group["templates"]:
@@ -39,6 +32,22 @@ class LibraryTemplates:
                 except Exception as error:
                     log.warning("Skipping template %a: %a", entry.get("name"), error)
         return templates
+
+    def _index(self):
+        try:
+            return self._host.library_index()
+        except Exception as error:
+            log.error("Can't read the ComfyUI templates package: %a", str(error))
+            raise Refused(
+                503,
+                "library_unavailable",
+                "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
+            ) from error
+
+    def has(self, names):
+        """Which of these names are templates that can be used."""
+        usable = {entry["name"] for group in self._index() for entry in group["templates"] if _is_eligible(entry)}
+        return usable & set(names)
 
     def get(self, name):
         for template in self.list():
@@ -56,19 +65,22 @@ class LibraryTemplates:
         problems = [f"{m['directory']}/{m['name']}: {m['problem']}" for m in missing if m["problem"]]
         if problems:
             raise Refused(409, "not_downloadable", " ".join(problems))
-        urls = self._required_models(name)
+        urls = self.model_links(name)
         return [
             {"directory": m["directory"], "name": m["name"], "url": urls[m["directory"], m["name"]]} for m in missing
         ]
 
     def version(self, name):
         """Changes only when the template's content does."""
-        content = json.dumps(self._host.library_workflow(name), sort_keys=True)
-        return hashlib.sha256(content.encode()).hexdigest()
+        # The package can't change while ComfyUI runs, so each is read once.
+        if name not in self._versions:
+            content = json.dumps(self._host.library_workflow(name), sort_keys=True)
+            self._versions[name] = hashlib.sha256(content.encode()).hexdigest()
+        return self._versions[name]
 
     def _describe(self, entry, category):
         name = entry["name"]
-        models = [self._model(*key, url) for key, url in self._required_models(name).items()]
+        models = [self._model(*key, url) for key, url in self.model_links(name).items()]
         return {
             "name": name,
             "source": "library",
@@ -91,7 +103,8 @@ class LibraryTemplates:
             "problem": None if found_as else download_problem(self._host, directory, name, url),
         }
 
-    def _required_models(self, name):
+    def model_links(self, name):
+        """The link of each model a template needs, by (directory, name)."""
         # The package can't change while ComfyUI runs, so each file is read once.
         if name not in self._models_by_template:
             self._models_by_template[name] = _models_that_run(self._host.library_workflow(name))
