@@ -88,3 +88,7 @@ A slower check converts every installed template in a real ComfyUI and Chrome. I
 ```
 python real_checks/check_conversion.py PATH_TO_COMFYUI
 ```
+
+## Licence
+
+[MIT](LICENSE)

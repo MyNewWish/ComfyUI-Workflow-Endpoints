@@ -163,6 +163,7 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 - They need no browser conversion. Otherwise they behave like library templates.
 - Only built-in nodes and Hugging Face `.safetensors` models are allowed.
 - They are ported from the neighbouring projects in issue #15.
+- This project is MIT licensed. `comfy-gateway` has the same owner, so its code and workflows can be reused. Anything from the other projects keeps its own licence and credits, in a third-party notices file.
 
 ## 9. Shared interface
 
@@ -292,5 +293,4 @@ Job records are stored from stage 1; the History tab arrives in stage 2.
 
 ## 16. Still to decide
 
-- The licence. Any code reused from `ComfyUI-Workflow-Models-Downloader` is MIT and needs attribution.
 - The Registry publisher ID, needed only when publishing.
