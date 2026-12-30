@@ -78,17 +78,16 @@ class ModelRequest(BaseModel):
     name: str
 
 
-class SuggestionRequest(BaseModel):
-    template: str
-    graph: dict[str, GraphNode]
-
-
 class MappingRequest(BaseModel):
     mapping: Mapping
 
 
 class GraphRequest(BaseModel):
-    graph: dict[str, GraphNode]
+    graph: dict[str, GraphNode] | None = None  # only for templates that the page converts
+
+
+class SuggestionRequest(GraphRequest):
+    template: str
 
 
 class UpdateRequest(GraphRequest, MappingRequest):

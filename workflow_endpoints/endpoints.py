@@ -25,13 +25,11 @@ from .suggestion import candidates, suggest
 
 log = logging.getLogger("workflow_endpoints")
 
-RESERVED_PREFIXES = ("predefined_", "custom_")
-
 
 class Endpoints:
-    def __init__(self, host, library, store, fit):
+    def __init__(self, host, templates, store, fit):
         self._host = host
-        self._library = library
+        self._templates = templates
         self._store = store
         self._fit = fit
 
@@ -40,16 +38,29 @@ class Endpoints:
 
     async def suggest_mapping(self, template_name, graph):
         """A mapping to confirm, with everything else that can be chosen."""
-        graph, definitions = await self._runnable(await self._usable_template(template_name), graph)
-        return {"mapping": suggest(graph, definitions), **_options(graph, definitions)}
+        template = await self._usable_template(template_name)
+        graph, checked = self._workflow(template_name, graph)
+        graph, definitions = await self._runnable(template, graph)
+        return {"mapping": checked or suggest(graph, definitions), **_options(graph, definitions)}
 
     async def suggest_update(self, name, graph):
         """Like suggest_mapping, but with an endpoint's mapping carried over to the new graph, and what to review."""
         endpoint = await self.get(name)
-        graph, definitions = await self._runnable(await self._usable_template(name), graph)
+        template = await self._usable_template(name)
+        graph, checked = self._workflow(name, graph)
+        graph, definitions = await self._runnable(template, graph)
         old_types = self._definitions(endpoint["graph"])
-        mapping, review = carry_over(endpoint["graph"], endpoint["mapping"], graph, {**old_types, **definitions})
+        mapping, review = carry_over(endpoint["graph"], endpoint["mapping"], graph, {**old_types, **definitions}, checked)
         return {"mapping": mapping, "review": review, **_options(graph, definitions)}
+
+    def _workflow(self, name, converted):
+        """The graph of a template and its checked mapping, if it ships with them. Else the graph the page converted."""
+        shipped = self._templates.shipped(name)
+        if shipped and converted:
+            raise Refused(400, "invalid_request", f"{name} has its own workflow, so don't send one.", "graph")
+        if not shipped and not converted:
+            raise Refused(400, "invalid_request", "graph: Send the converted workflow of the template.", "graph")
+        return (shipped["graph"], shipped["mapping"]) if shipped else (converted, None)
 
     async def _runnable(self, template, graph):
         graph = self._with_installed_names(graph, template["models"])
@@ -60,14 +71,13 @@ class Endpoints:
 
     async def create(self, template_name, graph, mapping):
         template = await self._usable_template(template_name)
-        if template_name.startswith(RESERVED_PREFIXES):
-            raise Refused(409, "reserved_name", f"Library templates can't use a name that starts with {' or '.join(RESERVED_PREFIXES)}.")
+        graph, _ = self._workflow(template_name, graph)
         graph = self._with_installed_names(graph, template["models"])
         endpoint = {
             "id": uuid.uuid4().hex,
             "name": template_name,
             "source": template["source"],
-            "template_version": await asyncio.to_thread(self._library.version, template_name),
+            "template_version": await asyncio.to_thread(self._templates.version, template_name),
             "graph": graph,
             "mapping": await self._checked(graph, mapping),
             "created_at": now(),
@@ -98,9 +108,10 @@ class Endpoints:
         """Move an endpoint to the installed version of its template."""
         endpoint = await self.get(name)
         template = await self._usable_template(name)
+        graph, _ = self._workflow(name, graph)
         graph = self._with_installed_names(graph, template["models"])
         mapping = await self._checked(graph, mapping)
-        version = await asyncio.to_thread(self._library.version, name)
+        version = await asyncio.to_thread(self._templates.version, name)
         return await self._change(endpoint, graph=graph, mapping=mapping, template_version=version)
 
     async def _change(self, endpoint, **changes):
@@ -146,7 +157,7 @@ class Endpoints:
     def _template_states(self, endpoints):
         """How the installed template of each endpoint compares: current, update_available, gone or unknown."""
         try:
-            present = self._library.usable_among([e["name"] for e in endpoints]) if endpoints else set()
+            present = self._templates.usable_among([e["name"] for e in endpoints]) if endpoints else set()
         except Refused:
             return {e["id"]: "unknown" for e in endpoints}
         states = {}
@@ -154,7 +165,7 @@ class Endpoints:
             state = "gone"
             if endpoint["name"] in present:
                 try:
-                    is_same = self._library.version(endpoint["name"]) == endpoint["template_version"]
+                    is_same = self._templates.version(endpoint["name"]) == endpoint["template_version"]
                     state = "current" if is_same else "update_available"
                 except Exception as error:
                     log.warning("Can't read template %a: %a", endpoint["name"], explain(error))
@@ -205,7 +216,10 @@ class Endpoints:
         return {**mapping, "parameters": parameters}
 
     async def _usable_template(self, name):
-        template = await asyncio.to_thread(self._library.get, name)
+        template = await asyncio.to_thread(self._templates.get, name)
+        if template["missing_nodes"]:
+            nodes = ", ".join(template["missing_nodes"])
+            raise Refused(409, "nodes_missing", f"This version of ComfyUI doesn't have these nodes: {nodes}. Updating ComfyUI may add them.")
         await self._fit.check(template)
         missing = [f"{m['directory']}/{m['name']}" for m in template["models"] if not m["installed"]]
         if missing:

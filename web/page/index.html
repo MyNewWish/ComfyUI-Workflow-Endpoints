@@ -26,6 +26,11 @@
       <form id="filters" role="search">
         <label>Search <input id="search" type="search" placeholder="Template name" autocomplete="off"></label>
         <label>Category <select id="category"><option value="">All categories</option></select></label>
+        <label>Source <select id="source">
+          <option value="">All sources</option>
+          <option value="library">ComfyUI library</option>
+          <option value="predefined">Predefined</option>
+        </select></label>
         <button type="submit">Refresh</button>
         <span id="count" role="status"></span>
       </form>
@@ -151,11 +156,12 @@
       <div class="thumb"></div>
       <div class="body">
         <h2></h2>
-        <p class="meta"><span class="category"></span> <span class="size"></span></p>
+        <p class="meta"><span class="source"></span> <span class="category"></span> <span class="size"></span></p>
         <p class="state"></p>
         <details class="fit"><summary></summary><p class="reason"></p><p class="numbers"></p></details>
         <p class="description"></p>
         <details class="models"><summary></summary><ul></ul></details>
+        <details class="origin"><summary>Licence and credits</summary><ul></ul></details>
         <div class="actions"></div>
       </div>
     </li>

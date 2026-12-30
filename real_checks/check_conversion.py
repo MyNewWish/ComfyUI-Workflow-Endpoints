@@ -21,6 +21,7 @@ from harness import NODE, REPO, SITE, open_tab, run, show
 
 sys.path.insert(0, str(REPO))
 
+from workflow_endpoints.catalog import PREDEFINED_PREFIX  # noqa: E402
 from workflow_endpoints.suggestion import suggest  # noqa: E402
 
 STARTED = "window.app?.rootGraph && LiteGraph.registered_node_types.CLIPTextEncode && !document.getElementById('splash-loader')"
@@ -64,6 +65,7 @@ async def check(session, work, templates, options):
     await page.wait_for("document.querySelector('.card')")
     failed, refused, unmapped = [], [], []
     graphs = {}
+    templates = [name for name in templates if not name.startswith(PREDEFINED_PREFIX)]  # those need no conversion
     for number, name in enumerate(templates, 1):
         print(f"\r{number}/{len(templates)}", end="", flush=True)
         try:

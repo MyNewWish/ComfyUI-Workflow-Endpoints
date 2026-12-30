@@ -30,6 +30,10 @@ Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/wo
 3. Click **Expose**. The page suggests what callers can set and which result they get. Check it, then confirm.
 4. Click **Test** to try it on the page, or [call it](#call-an-endpoint) from your own program.
 
+### Predefined templates
+
+Templates whose names start with `predefined_` ship with this node, for workflows that ComfyUI's library doesn't have. Choose **Predefined** under **Source** to see them. Their mapping is already checked, so exposing one only needs your confirmation. Each card shows its licence and credits, which are also in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Will it run on your GPU?
 
 Each template shows a level, based on its largest model file:
@@ -127,7 +131,7 @@ Two slower checks use a real ComfyUI and Chrome. They run on a separate port wit
 python real_checks/check_conversion.py PATH_TO_COMFYUI
 ```
 
-The second takes five templates from download to a result: an image, an edit, a video, music and a 3D model. It needs a GPU, takes a few minutes, and downloads the models you don't have, up to about 85 GB, into that ComfyUI. Add `--save FOLDER` to keep the results:
+The second takes six templates from download to a result: an image, an edit, two videos, music and a 3D model. It needs a GPU, takes a few minutes, and downloads the models you don't have, up to about 85 GB, into that ComfyUI. Add `--save FOLDER` to keep the results:
 
 ```
 python real_checks/check_templates.py PATH_TO_COMFYUI

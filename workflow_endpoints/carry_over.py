@@ -7,24 +7,25 @@ from .mapping import find_problems, is_reference
 from .suggestion import default_for, suggest
 
 
-def carry_over(old_graph, old_mapping, graph, definitions):
+def carry_over(old_graph, old_mapping, graph, definitions, checked=None):
     """The mapping for the new graph, and what the user should check, as [{param, message}].
 
     A node still matches if it has the same ID and type. What doesn't match is
-    replaced by a suggestion, or left out.
+    replaced by a suggestion, or left out. A mapping that was checked for the new
+    graph is used instead of suggestions.
     """
-    move = _Move(old_graph, old_mapping, graph, definitions)
+    move = _Move(old_graph, old_mapping, graph, definitions, checked)
     mapping = {"task": old_mapping["task"], "parameters": move.parameters(), "outputs": move.outputs()}
     return mapping, move.review + find_problems(graph, definitions, mapping)
 
 
 class _Move:
-    def __init__(self, old_graph, old_mapping, graph, definitions):
+    def __init__(self, old_graph, old_mapping, graph, definitions, checked):
         self._old_graph = old_graph
         self._old_mapping = old_mapping
         self._graph = graph
         self._before = suggest(old_graph, definitions)
-        self._now = suggest(graph, definitions)
+        self._now = checked or suggest(graph, definitions)
         self._used = {_place(t) for p in old_mapping["parameters"] for t in p["targets"] if self._is_settable(t)}
         self.review = []
 
@@ -122,7 +123,7 @@ class _Move:
         added = []
         for parameter in self._now["parameters"]:
             kind, targets = parameter["kind"], [t for t in parameter["targets"] if _place(t) not in known]
-            if not targets:
+            if not targets or not kind:
                 continue
             if kind in names:
                 places = self._describe(targets)

@@ -34,6 +34,11 @@ class ComfyHost:
         """Definitions of the given node types, in the format of /object_info."""
         return {name: _definition(nodes.NODE_CLASS_MAPPINGS[name]) for name in class_types if name in nodes.NODE_CLASS_MAPPINGS}
 
+    def built_in_nodes(self):
+        """The node types that ComfyUI has itself, without custom nodes and paid API nodes."""
+        modules = {name: getattr(node, "RELATIVE_PYTHON_MODULE", "nodes") for name, node in nodes.NODE_CLASS_MAPPINGS.items()}
+        return {name for name, module in modules.items() if module.split(".")[0] in ("nodes", "comfy_extras")}
+
     async def validate(self, graph):
         """ComfyUI's objections to a graph, as [{node, input, type, message}]."""
         # Validation converts values in place, so it gets a copy.

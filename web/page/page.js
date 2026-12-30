@@ -14,7 +14,10 @@ const STATES = {
   ready: "Ready",
   partly_installed: "Partly installed",
   not_installed: "Not installed",
+  nodes_missing: "Needs another ComfyUI version",
 };
+
+const SOURCES = { library: "ComfyUI library", predefined: "Predefined" };
 
 let latest = 0;
 
@@ -22,7 +25,7 @@ async function loadTemplates({ keepMessage = false } = {}) {
   const mine = ++latest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
-  if ($("category").value) query.set("category", $("category").value);
+  for (const id of ["category", "source"]) if ($(id).value) query.set(id, $(id).value);
   try {
     const body = await request(`templates?${query}`);
     if (mine !== latest) return; // a newer search has started
@@ -51,7 +54,7 @@ function showCategories(categories) {
 function showTemplates(templates, keepMessage) {
   $("count").textContent = templates.length === 1 ? "1 template" : `${templates.length} templates`;
   $("machine").textContent = templates.length ? describeMachine(templates[0].fit.machine) : "";
-  if (!keepMessage || !templates.length) showMessage(templates.length ? "" : "No templates match. Try another search or category.");
+  if (!keepMessage || !templates.length) showMessage(templates.length ? "" : "No templates match. Try another search, category or source.");
   $("templates").replaceChildren(...templates.map(card));
 }
 
@@ -60,11 +63,13 @@ function card(template) {
   const set = (selector, text) => (item.querySelector(selector).textContent = text);
   set("h2", template.title);
   item.querySelector("h2").title = template.name;
+  set(".source", SOURCES[template.source]);
   set(".category", template.category);
   set(".size", totalSize(template.fit.total_bytes ?? template.size_bytes));
   set(".description", template.description);
-  set(".state", STATES[template.state]);
-  item.querySelector(".state").dataset.state = template.state;
+  const state = template.missing_nodes.length ? "nodes_missing" : template.state;
+  set(".state", STATES[state]);
+  item.querySelector(".state").dataset.state = state;
   if (template.thumbnail) {
     const image = new Image();
     image.src = `..${template.thumbnail}`; // relative, so it works behind a proxy path
@@ -74,6 +79,7 @@ function card(template) {
   }
   showFit(item.querySelector(".fit"), template.fit);
   showModels(item.querySelector(".models"), template.models);
+  showOrigin(item.querySelector(".origin"), template.origin);
   item.querySelector(".actions").append(...actions(template));
   return item;
 }
@@ -87,6 +93,10 @@ function actions(template) {
     link.textContent = "Exposed";
     found.push(link);
   }
+  if (template.missing_nodes.length) {
+    const nodes = template.missing_nodes.join(", ");
+    return [...found, note(`Your ComfyUI doesn't have the nodes this template needs: ${nodes}. Updating ComfyUI may add them.`)];
+  }
   const isReady = template.state === "ready";
   if (fit.level === "blocked" && !fit.overridden) return [...found, button("Use anyway", () => allow(template, true))];
   if (isReady && !template.exposed) {
@@ -98,15 +108,19 @@ function actions(template) {
       ),
     );
   } else if (!isReady && template.models.some((model) => model.problem)) {
-    const note = document.createElement("p");
-    note.className = "hint";
-    note.textContent = "Some models can't be downloaded here. Open the model list to see why.";
-    found.push(note);
+    found.push(note("Some models can't be downloaded here. Open the model list to see why."));
   } else if (!isReady) {
     found.push(button("Download models", () => startDownload(template)));
   }
   if (fit.level === "blocked") found.push(button("Block again", () => allow(template, false)));
   return found;
+}
+
+function note(text) {
+  const element = document.createElement("p");
+  element.className = "hint";
+  element.textContent = text;
+  return element;
 }
 
 async function startDownload(template) {
@@ -166,6 +180,18 @@ function showModels(details, models) {
   );
 }
 
+function showOrigin(details, origin) {
+  if (!origin) return details.remove();
+  const lines = [`Workflow from ${origin.project}, ${origin.licence}`, ...origin.credits];
+  details.querySelector("ul").append(
+    ...lines.map((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }),
+  );
+}
+
 function totalSize(bytes) {
   if (bytes === null) return "Size unknown";
   return bytes ? formatSize(bytes) : "No models needed";
@@ -176,7 +202,7 @@ $("search").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => loadTemplates(), 200);
 });
-$("category").addEventListener("change", () => loadTemplates());
+for (const id of ["category", "source"]) $(id).addEventListener("change", () => loadTemplates());
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   loadTemplates();

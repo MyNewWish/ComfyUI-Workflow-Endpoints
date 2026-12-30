@@ -7,13 +7,14 @@ from aiohttp import web
 
 from .access import Access
 from .api import add_api_routes
-from .catalog import LibraryTemplates, search
+from .catalog import LibraryTemplates, Templates, search
 from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
 from .files import Files
 from .fit import Fit
 from .jobs import Jobs
+from .predefined import PredefinedTemplates
 from .requests import (
     DefaultRequest,
     DownloadRequest,
@@ -30,15 +31,17 @@ from .responses import PREFIX, reports_errors
 from .store import Store
 
 PAGE = Path(__file__).parent.parent / "web" / "page"
+PREDEFINED = Path(__file__).parent / "predefined_templates"
 PAGE_ASSETS = {f.name for f in PAGE.iterdir() if f.suffix in (".js", ".css")} - {"isolate.js"}
 
 
-def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
+def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDEFINED):
     routes = web.RouteTableDef()  # added to ComfyUI's at the end, behind the API key
     library = LibraryTemplates(host)
+    templates = Templates(library, PredefinedTemplates(host, predefined))
     store = Store(host.data_directory())
-    fit = Fit(host, library, store, hugging_face)
-    endpoints = Endpoints(host, library, store, fit)
+    fit = Fit(host, templates, store, hugging_face)
+    endpoints = Endpoints(host, templates, store, fit)
     downloads = Downloads(host, hugging_face)
     access = Access(store)
     access.add_routes(routes)
@@ -76,25 +79,26 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
     @reports_errors
     async def list_templates(request):
         # Reads files, so it must not hold up ComfyUI's event loop.
-        templates = await asyncio.to_thread(library.list)
+        found = await asyncio.to_thread(templates.list)
         exposed = {e["name"] for e in await endpoints.list()}
-        fits = await asyncio.to_thread(fit.describe, templates)
-        templates = [{**t, "exposed": t["name"] in exposed, "fit": fits[t["name"]]} for t in templates]
-        categories = list(dict.fromkeys(t["category"] for t in templates))
-        matches = search(templates, request.query.get("category", ""), request.query.get("search", ""))
+        fits = await asyncio.to_thread(fit.describe, found)
+        found = [{**t, "exposed": t["name"] in exposed, "fit": fits[t["name"]]} for t in found]
+        categories = list(dict.fromkeys(t["category"] for t in found))
+        category, text, source = (request.query.get(name, "") for name in ("category", "search", "source"))
+        matches = search(found, category, text, source)
         return web.json_response({"categories": categories, "templates": matches})
 
     @routes.post(PREFIX + "/admin/sizes")
     @reports_errors
     async def learn_sizes(request):
         """Asks Hugging Face for sizes that aren't known. Slow, so the page shows the templates first."""
-        return web.json_response({"found": await fit.learn_sizes(await asyncio.to_thread(library.list))})
+        return web.json_response({"found": await fit.learn_sizes(await asyncio.to_thread(templates.list))})
 
     @routes.put(PREFIX + "/admin/templates/{name}/override")
     @reports_errors
     async def override_fit(request):
         body = await read(request, OverrideRequest)
-        template = await asyncio.to_thread(library.get, request.match_info["name"])
+        template = await asyncio.to_thread(templates.get, request.match_info["name"])
         await asyncio.to_thread(store.set_override, template["name"], body["allowed"])
         return web.json_response(body)
 
@@ -118,8 +122,8 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
     @reports_errors
     async def download_models(request):
         body = await read(request, DownloadRequest)
-        await fit.check(await asyncio.to_thread(library.get, body["template"]))
-        downloads.add(await asyncio.to_thread(library.missing_models, body["template"]))
+        await fit.check(await asyncio.to_thread(templates.get, body["template"]))
+        downloads.add(await asyncio.to_thread(templates.missing_models, body["template"]))
         return web.json_response({"downloads": downloads.list()}, status=202)
 
     @routes.post(PREFIX + "/admin/downloads/cancel")

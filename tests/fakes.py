@@ -20,17 +20,19 @@ class RouteTestCase(AioHTTPTestCase):
     """Calls the node's HTTP routes, with self.host standing in for ComfyUI."""
 
     hugging_face = "http://127.0.0.1:9"  # nothing answers here
+    predefined = None  # the folder of predefined templates; by default one that a test can fill
 
     async def get_application(self):
         if not hasattr(self, "host"):
             self.host = FakeHost()
             self.addCleanup(shutil.rmtree, self.host.directory)
+            self.predefined = self.predefined or Path(self.host.directory) / "predefined"
         return self.start_node()
 
     def start_node(self):
         """The node as it is right after ComfyUI starts, with whatever the host has stored."""
         routes = web.RouteTableDef()
-        add_routes(routes, self.host, self.hugging_face)
+        add_routes(routes, self.host, self.hugging_face, self.predefined)
         app = web.Application()
         # ComfyUI also serves every route under /api.
         copies = web.RouteTableDef()
@@ -72,6 +74,7 @@ class FakeHost:
         self.assets = set()
         self.models = set()  # (directory, name) of installed models that have no file
         self.library_missing = False
+        self.custom_nodes = set()  # node types that ComfyUI doesn't have itself
         self.hardware = {"gpu": "Made-up GPU", "vram_bytes": 16 * GB, "ram_bytes": 64 * GB}
         self.model_sizes = {}  # (directory, name): bytes, for installed models that have no file
         self.check = None  # finds objections to a graph, in place of errors
@@ -101,6 +104,9 @@ class FakeHost:
 
     def node_definitions(self, class_types):
         return {name: DEFINITIONS[name] for name in class_types if name in DEFINITIONS}
+
+    def built_in_nodes(self):
+        return set(DEFINITIONS) - self.custom_nodes
 
     async def validate(self, graph):
         self.checked.append(graph)

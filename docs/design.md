@@ -168,10 +168,13 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 
 ### Predefined templates
 
-- Stored in this repo as data: graph, mapping, model list, task, source project, licence and credits.
-- They need no browser conversion. Otherwise they behave like library templates.
-- Only built-in nodes and Hugging Face `.safetensors` models are allowed.
-- They are ported from the neighbouring projects in issue #15.
+- Stored in this repo as data, one JSON file each in `workflow_endpoints/predefined_templates`: title, description, category, source project, licence, credits, model list, mapping (with the task) and graph. Adding a file needs no code change. `workflow_endpoints/predefined.py` describes the format.
+- The server supplies the graph and the checked mapping, so they need no browser conversion, and a graph sent by a caller is refused. Otherwise they behave like library templates.
+- Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, or a local path is left out, and the tests fail. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
+- The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions.
+- Library templates whose names start with `predefined_` or `custom_` are left out.
+- Credits and licence texts are in `THIRD_PARTY_NOTICES.md`. A test checks that every template is there.
+- They are ported from the neighbouring projects in issue #15. A workflow that a library template already covers is skipped.
 - This project is MIT licensed. `comfy-gateway` has the same owner, so its code and workflows can be reused. Anything from the other projects keeps its own licence and credits, in a third-party notices file.
 
 ## 9. Shared interface
@@ -300,6 +303,7 @@ Job records are stored from stage 1; the History tab arrives in stage 2.
 | `image_z_image_turbo` | fits | 12.3 GB | 10 s | 768 x 768 |
 | `image_flux2_klein_image_edit_4b_base` | fits | 8.0 GB | 33 s | 1 image |
 | `video_minimax_h3_i2v` | slow | 21.0 GB | 59 s | 2 seconds, 1 image |
+| `predefined_wan2_2_5b_i2v` (2026-12-30) | fits | 10.0 GB | 46 s | 2 seconds at 704 x 704, 1 image |
 | `audio_ace_step_1_5_checkpoint` | fits | 10.0 GB | 8 s | 20 seconds |
 | `3d_hunyuan3d-v2.1` | fits | 7.4 GB | 45 s | 1 image |
 

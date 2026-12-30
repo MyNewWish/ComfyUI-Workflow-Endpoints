@@ -54,6 +54,11 @@ def download_problem(host, directory, name, url):
         return "Its name is not a plain file name."
     if host.model_folder(directory) is None:
         return f"ComfyUI has no model folder named {directory}."
+    return file_problem(name, url)
+
+
+def file_problem(name, url):
+    """Why this kind of file is never downloaded, or None."""
     if not name.endswith(".safetensors"):
         return "Only .safetensors files are downloaded. If you trust this file, add it to the folder yourself."
     parts = urlsplit(url or "")

@@ -49,6 +49,8 @@ class TemplatesTest(RouteTestCase):
                             "problem": None,
                         }
                     ],
+                    "missing_nodes": [],
+                    "origin": None,
                 }
             ],
         )

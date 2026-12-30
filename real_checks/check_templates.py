@@ -1,4 +1,4 @@
-"""Take five templates from install to a result, in a real ComfyUI and browser.
+"""Take six templates from install to a result, in a real ComfyUI and browser.
 
 Not part of the normal tests. Run it with ComfyUI's Python, from any folder:
 
@@ -6,7 +6,7 @@ Not part of the normal tests. Run it with ComfyUI's Python, from any folder:
 
 It starts its own ComfyUI on port 8199, without other custom nodes and with
 temporary user, input, output and temp folders. No package is installed.
-Missing models ARE downloaded, up to about 85 GB in all, into the model folders
+Missing models ARE downloaded, up to about 105 GB in all, into the model folders
 of the ComfyUI you name, and stay there.
 
 Each template is downloaded and exposed through the page with the mapping it
@@ -77,6 +77,21 @@ TEMPLATES = {
             "images": ["114.image"],
         },
         "send": {"prompt": "The vase from <Picture 1> stands still while the camera slowly moves closer.", "duration": 2},
+        "describe": describe_video,
+    },
+    "predefined_wan2_2_5b_i2v": {
+        "task": "image-to-video",
+        "mapping": {
+            "prompt": ["6.text"],
+            "negative_prompt": ["7.text"],
+            "width": ["8.width"],
+            "height": ["8.height"],
+            "duration": ["8.length"],
+            "seed": ["9.seed"],
+            "steps": ["9.steps"],
+            "images": ["5.image"],
+        },
+        "send": {"prompt": "The blue vase stands still while the camera slowly moves closer.", "duration": 2, "width": 704, "height": 704},
         "describe": describe_video,
     },
     "audio_ace_step_1_5_checkpoint": {

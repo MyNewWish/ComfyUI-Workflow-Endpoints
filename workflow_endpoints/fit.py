@@ -28,9 +28,9 @@ _SLOW = 0.6  # of RAM, on top of all VRAM
 
 
 class Fit:
-    def __init__(self, host, library, store, hugging_face):
+    def __init__(self, host, templates, store, hugging_face):
         self._host = host
-        self._library = library
+        self._templates = templates
         self._store = store
         self._hugging_face = hugging_face
         self._looking_up = asyncio.Lock()
@@ -50,7 +50,7 @@ class Fit:
             wanted = {
                 url: None
                 for t in templates
-                for (directory, name), url in self._library.model_links(t["name"]).items()
+                for (directory, name), url in self._templates.model_links(t["name"]).items()
                 for m in t["models"]
                 if (m["directory"], m["name"]) == (directory, name) and not m["installed"] and not m["problem"] and url not in known
             }
@@ -75,7 +75,7 @@ class Fit:
             return None
 
     def _describe(self, template, machine, sizes, overridden, run):
-        links = self._library.model_links(template["name"])
+        links = self._templates.model_links(template["name"])
         found = {(m["directory"], m["name"]): self._size(m, links, sizes) for m in template["models"]}
         known = {key: size for key, size in found.items() if size}
         largest = max(known, key=known.get, default=None)
@@ -88,7 +88,7 @@ class Fit:
             "overridden": overridden,
             "run_seconds": None,
         }
-        if run and run["template_version"] == self._library.version(template["name"]):
+        if run and run["template_version"] == self._templates.version(template["name"]):
             return {**fit, "level": "works", "reason": "It has run on this computer.", "run_seconds": run["run_seconds"]}
         level, reason = _rule(template, machine) or _estimate(fit, [name for directory, name in found if (directory, name) not in known])
         return {**fit, "level": level, "reason": reason}

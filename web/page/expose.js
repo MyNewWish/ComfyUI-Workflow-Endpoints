@@ -10,9 +10,8 @@ const dialog = $("expose");
 let current; // {save, done} for the open dialog
 
 export function expose(template, done) {
-  open(`Expose ${template.title}`, "Expose", "Converting the template. This can take a few seconds.", done, async () => {
-    const workflow = await request(`templates/${encodeURIComponent(template.name)}/workflow`);
-    const graph = await convert(workflow);
+  open(`Expose ${template.title}`, "Expose", "Preparing the template. This can take a few seconds.", done, async () => {
+    const graph = await workflowOf(template);
     const answer = await request("suggestions", { template: template.name, graph });
     return { answer, save: (mapping) => request("endpoints", { template: template.name, graph, mapping }) };
   });
@@ -29,11 +28,17 @@ export function edit(endpoint, done) {
 /** Moves an endpoint to the installed version of its template. */
 export function update(endpoint, done) {
   const path = `endpoints/${encodeURIComponent(endpoint.name)}/update`;
-  open(`Update ${endpoint.name}`, "Update", "Converting the new version. This can take a few seconds.", done, async () => {
-    const graph = await convert(await request(`templates/${encodeURIComponent(endpoint.name)}/workflow`));
+  open(`Update ${endpoint.name}`, "Update", "Preparing the new version. This can take a few seconds.", done, async () => {
+    const graph = await workflowOf(endpoint);
     const answer = await request(`${path}/suggestion`, { graph });
     return { answer, save: (mapping) => request(path, { graph, mapping }) };
   });
+}
+
+/** The converted workflow of a library template. Others come with one, so there is nothing to send. */
+async function workflowOf({ name, source }) {
+  if (source !== "library") return undefined;
+  return convert(await request(`templates/${encodeURIComponent(name)}/workflow`));
 }
 
 async function open(title, action, progress, done, prepare) {

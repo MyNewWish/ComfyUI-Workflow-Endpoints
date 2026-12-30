@@ -91,7 +91,7 @@ class EndpointsTest(RouteTestCase):
         for name in ("custom_thing", "predefined_thing"):
             self.host.add_template(name)
             status, body = await self.expose(name)
-            self.assertEqual((status, body["code"]), (409, "reserved_name"))
+            self.assertEqual((status, body["code"]), (404, "template_not_found"))
 
     async def test_missing_models_are_listed(self):
         self.host.add_template("needs_model", node(1, models=[model("a.safetensors"), model("b.safetensors", "vae")]))
