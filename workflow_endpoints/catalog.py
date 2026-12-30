@@ -211,7 +211,7 @@ def search(templates, category="", text="", source=""):
 
 def _is_eligible(entry):
     return (
-        entry.get("openSource") is not False  # older entries don't say, and are all open source
+        entry.get("openSource") is not False  # older entries don't say; those are listed too
         and not entry["name"].startswith(("api_", *RESERVED_PREFIXES))
         and not entry.get("requiresCustomNodes")
     )

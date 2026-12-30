@@ -149,6 +149,10 @@ FILES = {
 
 async def check(session, work, installed, options):
     cases = {FIRST: TEMPLATES[FIRST], **PREDEFINED} if options.predefined else TEMPLATES
+    unknown = set(options.only or ()) - set(cases)
+    if unknown:
+        print(f"Not in this set of checks: {', '.join(sorted(unknown))}. Add or leave out --predefined.")
+        return 1
     chosen = [name for name in cases if not options.only or name in options.only or name == FIRST]
     gone = [name for name in chosen if name not in installed]
     results, wrong, reference = [], [], None

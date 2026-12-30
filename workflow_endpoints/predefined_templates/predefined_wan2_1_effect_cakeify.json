@@ -1,6 +1,6 @@
 {
  "title": "Wan 2.1 Effect: Cakeify",
- "description": "A knife cuts into whatever the picture shows, and it turns out to be cake. In the prompt, replace the words a sneaker with what the picture shows, and keep the rest, because the effect needs it.",
+ "description": "A knife cuts into whatever the picture shows, and it turns out to be cake. In the prompt, replace the words a sneaker with what the picture shows, and keep the rest, because the effect needs it. A speed-up LoRA keeps it to 6 steps. If the effect comes out weak, raise effect_strength.",
  "category": "Video",
  "project": "iv-studio",
  "licence": "MIT",
@@ -52,17 +52,6 @@
     "targets": [
      {
       "node": "6",
-      "input": "text"
-     }
-    ]
-   },
-   {
-    "name": "negative_prompt",
-    "kind": "negative_prompt",
-    "default": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走",
-    "targets": [
-     {
-      "node": "7",
       "input": "text"
      }
     ]

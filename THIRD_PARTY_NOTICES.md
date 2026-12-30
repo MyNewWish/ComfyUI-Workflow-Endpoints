@@ -44,6 +44,8 @@ This project is [MIT licensed](LICENSE). The predefined templates in `workflow_e
 - Based on the ComfyUI template video_minimax_h3_r2v by Comfy Org, MIT
 - Adapted by iv-studio, Infinite Variance, MIT
 - MiniMax H3 models by MiniMax, MiniMax H3 Community License
+- Text encoder converted by Merserk
+- DMAD speed-up LoRA packaged by Kijai
 
 ### predefined_video_remove_background
 

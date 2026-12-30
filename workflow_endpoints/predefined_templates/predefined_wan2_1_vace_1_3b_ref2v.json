@@ -1,6 +1,6 @@
 {
  "title": "Wan 2.1 VACE 1.3B: Reference to Video",
- "description": "Makes a new clip with the person or thing from a reference picture, which should have a plain background. Runs on GPUs with about 8 GB. Describe the whole scene, including the subject.",
+ "description": "Makes a new clip with the person or thing from a reference picture, which should have a plain background. Runs on GPUs with about 8 GB. Describe the whole scene, including the subject. Width and height must be multiples of 16.",
  "category": "Video",
  "project": "NVAI-open",
  "licence": "MIT",

@@ -1,13 +1,15 @@
 {
  "title": "MiniMax H3: Video from up to 9 Reference Pictures",
- "description": "Keeps people and things from up to 9 pictures the same in a new clip, with sound. The prompt calls them <Picture 1> to <Picture 9>. The licence excludes the EU, the UK, South Korea and the USA. A commercial product that uses it must show the name MiniMax H3.",
+ "description": "Keeps people and things from up to 9 pictures the same in a new clip, with sound. The prompt calls them <Picture 1> to <Picture 9>. The licence excludes the EU, the UK, South Korea and the USA. A commercial product that uses it must show the name MiniMax H3, and needs written permission from MiniMax above 20 million US dollars of yearly revenue.",
  "category": "Video",
  "project": "comfy-gateway",
  "licence": "MIT",
  "credits": [
   "Based on the ComfyUI template video_minimax_h3_r2v by Comfy Org, MIT",
   "Adapted by iv-studio, Infinite Variance, MIT",
-  "MiniMax H3 models by MiniMax, MiniMax H3 Community License"
+  "MiniMax H3 models by MiniMax, MiniMax H3 Community License",
+  "Text encoder converted by Merserk",
+  "DMAD speed-up LoRA packaged by Kijai"
  ],
  "models": [
   {

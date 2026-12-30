@@ -1,6 +1,6 @@
 {
  "title": "Remove Background from Video: BiRefNet",
- "description": "Cuts the subject out of every frame. Gives two clips: the subject on a plain colour with the original sound, and a black and white matte for video editors. The colour is a number: 45376 is green, 18175 blue, 16777215 white and 0 black.",
+ "description": "Cuts the subject out of the first 1 to 20 seconds of a clip, 10 unless you say otherwise. Frames are resized to about 0.9 megapixels. Gives two clips: the subject on a plain colour with the original sound, and a black and white matte for video editors. The colour is a number: 45376 is green, 18175 blue, 16777215 white and 0 black.",
  "category": "Video Tools",
  "project": "iv-studio",
  "licence": "MIT",

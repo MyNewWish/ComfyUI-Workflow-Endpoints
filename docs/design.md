@@ -171,7 +171,7 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 
 - Stored in this repo as data, one JSON file each in `workflow_endpoints/predefined_templates`: title, description, category, source project, licence, credits, model list, mapping (with the task) and graph. Adding a file needs no code change. `workflow_endpoints/predefined.py` describes the format.
 - The server supplies the graph and the checked mapping, so they need no browser conversion, and a graph sent by a caller is refused. Otherwise they behave like library templates.
-- Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, or a local path is left out, and the tests fail. `real_checks/check_conversion.py` checks the nodes and model folders with a real ComfyUI. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
+- Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, a subfolder instead of a model folder, or a local path is left out, and the tests fail. `real_checks/check_conversion.py` checks the nodes and model folders with a real ComfyUI. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
 - The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions, and parameters, defaults or limits that differ from the user's are listed for review.
 - Library templates whose names start with `predefined_` or `custom_` are left out.
 - Credits and licence texts are in `THIRD_PARTY_NOTICES.md`. A test checks that every template is there.
@@ -326,6 +326,7 @@ The predefined templates, with `--predefined` on 2026-12-30 and the same hardwar
 | `predefined_ltx2_5_transition` | slow | 21.5 GB | 41 s | 2 seconds at 768 x 768, 2 images |
 | `predefined_video_remove_background` | fits | 0.4 GB | 7 s | 1 second |
 
+- Two differ from their source on purpose. The transition leaves out the prompt enhancer, so the prompt is used as written. Cakeify uses its source's fast preset of 6 steps, and the effect was still strong.
 - **Not run yet:** `predefined_flux3_klein_edit`. Its model can only be downloaded after its licence is accepted on Hugging Face.
 - **Left out:** PAN 2 from NVAI-open. With an ordinary prompt everything after the first frame was a blur. A long structured description kept the subject, with visible faults, and 5 seconds took 75 minutes.
 

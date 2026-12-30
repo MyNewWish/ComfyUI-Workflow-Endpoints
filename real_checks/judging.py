@@ -1,6 +1,7 @@
 """Decides whether results match what was asked for. Each result is a vase, except the music.
 
-Each describe_... function returns a description, or raises Wrong.
+Each describe_... function returns a description, or raises Wrong. describe_shown
+makes such a function.
 """
 
 import io
@@ -45,7 +46,7 @@ def describe_video(content, reference):
     seconds, frames = read_clip(content)
     first, last = frames[0], frames[-1]
     expect(min(first.size) >= 256, f"is only {first.size}")
-    expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
+    expect_two_seconds(seconds)
     for frame in (first, frames[len(frames) // 2], last):
         expect_colour(frame, "blue")
         # The camera may move closer, so the vase may be larger, but not have another outline.
@@ -62,7 +63,7 @@ def describe_shown(*colours):
 
     def describe(content, reference):
         seconds, frames = read_clip(content)
-        expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
+        expect_two_seconds(seconds)
         shares = []
         for frame in (frames[0], frames[len(frames) // 2], frames[-1]):
             for colour in colours:
@@ -77,7 +78,7 @@ def describe_shown(*colours):
 def describe_change(content, reference):
     """For a clip that starts with the blue vase and ends with the red one."""
     seconds, frames = read_clip(content)
-    expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
+    expect_two_seconds(seconds)
     expect_colour(frames[0], "blue")
     expect_colour(frames[-1], "red")
     return f"{len(frames)} frames, {seconds:.2f} s, from blue to red"
@@ -103,6 +104,10 @@ def describe_cutout(cutout, matte, reference):
     share = overlap(outline, silhouette(reference))
     expect(share > 0.85, f"has another outline: only {share:.0%} is the same")
     return f"green background, outline {share:.0%} the same"
+
+
+def expect_two_seconds(seconds):
+    expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
 
 
 def read_clip(content):
