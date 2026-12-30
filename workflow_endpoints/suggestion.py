@@ -3,7 +3,8 @@
 Rules look at input names, types, links and titles, never at the name of a template.
 """
 
-from .mapping import PARAMETERS, choices, input_spec, input_type, is_link, is_output, target_problem
+from .definitions import choices, file_kind, has_file, input_spec, input_type, is_link, is_output, title, upstream
+from .mapping import PARAMETERS, REFERENCES, SINGLE_REFERENCES, least_files, target_problem
 
 _PROMPT_INPUTS = ("text", "prompt", "caption", "tags", "value")
 _FPS_INPUTS = ("fps", "frame_rate")
@@ -23,7 +24,13 @@ def suggest(graph, definitions):
             default = _in_seconds(_value(graph, targets[0]), targets[0].get("convert"))
             parameters.append({"name": kind, "kind": kind, "type": value_type, "default": default, "targets": targets})
     outputs = search.outputs()
-    return {"task": search.task(outputs), "parameters": parameters, "outputs": outputs}
+    mapping = {"task": search.task(outputs), "parameters": parameters + search.references(outputs), "outputs": outputs}
+    for parameter in mapping["parameters"]:
+        if parameter["kind"] in REFERENCES:
+            # Pictures are rarely meant to be left out, even where the graph would still run.
+            usual = 0 if parameter["kind"] == "mask" else 1
+            parameter["minimum"] = max(usual, least_files(graph, definitions, mapping, parameter))
+    return mapping
 
 
 def candidates(graph, definitions):
@@ -36,7 +43,7 @@ def candidates(graph, definitions):
             for name, value in node["inputs"].items()
             if not is_link(value) and search.can_be_set(node_id, name)
         ],
-        "outputs": [{"node": n, "title": _title(graph[n])} for n in graph if is_output(graph, definitions, n)],
+        "outputs": [{"node": n, "title": title(graph[n])} for n in graph if is_output(graph, definitions, n)],
     }
 
 
@@ -93,20 +100,52 @@ class _Search:
         return [
             {"node": n, "input": "value"}
             for n in node_ids
-            if _title(self._graph[n]).strip().lower().replace(" ", "_") == name
+            if title(self._graph[n]).strip().lower().replace(" ", "_") == name
             and self._accepts(n, "value", name)
         ]
 
+    def references(self, outputs):
+        """A parameter for each kind of file that the results use, in the order the graph uses them."""
+        targets = {}
+        for node_id in upstream(self._graph, outputs):
+            for name, value in self._graph[node_id]["inputs"].items():
+                accepted = file_kind(self._graph, self._definitions, node_id, name)
+                if not accepted or is_link(value):
+                    continue
+                is_mask = accepted == "image" and "mask" not in targets and self._is_mask(node_id, name)
+                kind = "mask" if is_mask else next(k for k, accepts in REFERENCES.items() if accepts == accepted)
+                if is_mask or has_file(self._graph, node_id, name):
+                    targets.setdefault(kind, []).append({"node": node_id, "input": name})
+        return [
+            {"name": k, "kind": k, "type": "file", "default": None, "targets": found[:1] if k in SINGLE_REFERENCES else found}
+            for k in REFERENCES
+            if (found := targets.get(k))
+        ]
+
+    def _is_mask(self, node_id, name):
+        types = {
+            input_spec(self._graph, self._definitions, n, input_name)[0]
+            for n, node in self._graph.items()
+            for input_name, value in node["inputs"].items()
+            if is_link(value) and value[0] == node_id
+        }
+        return name == "mask" or types == {"MASK"}
+
     def can_be_set(self, node_id, name):
-        options = input_spec(self._graph, self._definitions, node_id, name)[1]
-        is_upload = any(key.endswith("_upload") and value for key, value in options.items())
-        return not is_upload and input_type(self._graph, self._definitions, node_id, name) is not None
+        return (
+            input_type(self._graph, self._definitions, node_id, name) is not None
+            or file_kind(self._graph, self._definitions, node_id, name) is not None
+        )
 
     def candidate(self, node_id, name):
         spec = input_spec(self._graph, self._definitions, node_id, name)
         value_type = input_type(self._graph, self._definitions, node_id, name)
         node = self._graph[node_id]
-        found = {"node": node_id, "title": _title(node), "input": name, "type": value_type, "value": node["inputs"][name]}
+        accepted = file_kind(self._graph, self._definitions, node_id, name)
+        if accepted:
+            value = node["inputs"][name]
+            return {"node": node_id, "title": title(node), "input": name, "type": "file", "accepts": accepted, "value": value}
+        found = {"node": node_id, "title": title(node), "input": name, "type": value_type, "value": node["inputs"][name]}
         if value_type == "choice":
             found["choices"] = choices(spec)
         if value_type == "integer":
@@ -116,7 +155,7 @@ class _Search:
         return found
 
     def _duration(self):
-        named = [n for n in self._graph if "duration" in _title(self._graph[n]).lower()]
+        named = [n for n in self._graph if "duration" in title(self._graph[n]).lower()]
         for node_id in named:
             target = self._number(node_id, "value")
             if target:
@@ -306,16 +345,11 @@ class _Search:
                 yield from str(input_spec(self._graph, self._definitions, node_id, name)[0]).split(",")
 
     def _uploads(self):
-        kinds = set()
-        for node_id, node in self._graph.items():
-            for name in node["inputs"]:
-                options = input_spec(self._graph, self._definitions, node_id, name)[1]
-                kinds |= {kind for kind in ("image", "video", "audio") if options.get(f"{kind}_upload")}
-        return kinds
-
-
-def _title(node):
-    return node.get("_meta", {}).get("title") or node["class_type"]
+        return {
+            file_kind(self._graph, self._definitions, node_id, name)
+            for node_id, node in self._graph.items()
+            for name in node["inputs"]
+        }
 
 
 def _value(graph, target):

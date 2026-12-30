@@ -3,18 +3,20 @@
 import asyncio
 import uuid
 
+from .definitions import choices, file_kind, input_spec
 from .errors import Refused
 from .mapping import (
-    PARAMETERS,
+    KINDS,
+    REFERENCES,
+    SINGLE_REFERENCES,
     TASKS,
     apply,
-    choices,
     find_problems,
-    input_spec,
-    input_specs,
     parameter_choices,
     parameter_type,
+    place,
     public_parameters,
+    references,
     refused_parameter,
 )
 from .store import NameTaken, now
@@ -106,11 +108,11 @@ class Endpoints:
             message = " ".join(f"{p['param']}: {p['message']}" for p in problems)
             raise Refused(422, "invalid_mapping", message, problems[0]["param"])
         graph = apply(graph, mapping, {})
-        errors = await self._objections(graph)
+        errors = await self._objections(graph) or await self._objections(_with_fewest_files(graph, definitions, mapping))
         refused = refused_parameter(errors, mapping)
         if refused:
             name = refused[0]["name"]
-            raise Refused(422, "invalid_mapping", f"{name}: ComfyUI refused the default. {refused[1]}", name)
+            raise Refused(422, "invalid_mapping", f"{name}: ComfyUI refused {'the file' if refused[0]['kind'] in REFERENCES else 'the default'}. {refused[1]}", name)
         if errors:
             raise _cannot_run(errors, graph)
         parameters = [{**p, "type": parameter_type(graph, definitions, p)} for p in mapping["parameters"]]
@@ -139,11 +141,30 @@ def _cannot_run(errors, graph):
 
 
 def _options(graph, definitions):
-    kinds = [{"name": name, "type": value_type} for name, value_type in PARAMETERS.items()]
+    kinds = [{"name": name, "type": value_type} for name, value_type in KINDS.items()]
+    for kind in kinds:
+        if kind["name"] in REFERENCES:
+            kind.update(_file_rules(kind["name"]))
     return {"tasks": TASKS, "kinds": kinds, **candidates(graph, definitions)}
 
 
+def _file_rules(kind):
+    return {"accepts": REFERENCES[kind], "list": kind not in SINGLE_REFERENCES}
+
+
+def _with_fewest_files(graph, definitions, mapping):
+    files = {
+        p["name"]: [graph[t["node"]]["inputs"][t["input"]] for t in p["targets"][: p["minimum"] or 0]]
+        for p in references(mapping)
+    }
+    return place(graph, definitions, mapping, files)
+
+
 def _public_parameter(parameter, graph, definitions):
+    if parameter["kind"] in REFERENCES:
+        described = {key: parameter[key] for key in ("name", "kind", "type")}
+        limits = {"minimum": parameter["minimum"] or 0, "maximum": len(parameter["targets"])}
+        return {**described, **_file_rules(parameter["kind"]), **limits}
     described = {key: parameter[key] for key in ("name", "kind", "type", "default")}
     described.update({key: parameter[key] for key in ("minimum", "maximum") if parameter[key] is not None})
     if parameter["type"] == "choice":
@@ -171,12 +192,8 @@ def _is_missing_sample(error, graph, definitions):
     node = graph.get(error["node"])
     if node is None or error["type"] not in ("custom_validation_failed", "value_not_in_list"):
         return False
-    uploads = {
-        name
-        for name, spec in input_specs(node, definitions).items()
-        if len(spec) > 1 and any(key.endswith("_upload") and value for key, value in spec[1].items())
-    }
-    return error["input"] in uploads or bool(uploads and error["type"] == "custom_validation_failed")
+    files = {name for name in node["inputs"] if file_kind(graph, definitions, error["node"], name)}
+    return error["input"] in files or bool(files and error["type"] == "custom_validation_failed")
 
 
 def describe_errors(errors, graph):

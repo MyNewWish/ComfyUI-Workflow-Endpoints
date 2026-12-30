@@ -127,7 +127,9 @@ class SuggestTest(unittest.TestCase):
             "3": node("SaveMadeUpImage", images=["2", 0], filename_prefix="x"),
         }
 
-        self.assertEqual(suggest(graph, DEFINITIONS), {"task": "image-to-image", "parameters": [], "outputs": ["3"]})
+        graph["1"] = node("MadeUpLoader")
+
+        self.assertEqual(suggest(graph, DEFINITIONS), {"task": "text-to-image", "parameters": [], "outputs": ["3"]})
 
 
     def test_the_length_of_a_video_is_suggested_in_seconds(self):
@@ -229,7 +231,7 @@ class CandidatesTest(unittest.TestCase):
                 {"node": "2", "title": "MadeUpWords", "input": "text", "type": "string", "value": "hi"},
             ],
         )
-        self.assertEqual([(i["node"], i["input"]) for i in found["inputs"][5:]], [("3", "width"), ("3", "height"), ("3", "length")])
+        self.assertEqual([(i["node"], i["input"]) for i in found["inputs"][5:]], [("3", "width"), ("3", "height"), ("3", "length"), ("4", "image")])
         self.assertEqual(found["inputs"][7]["frames"], {"to": "frames", "fps": 24, "step": 4, "offset": 1})
 
 
@@ -321,14 +323,15 @@ class FindProblemsTest(unittest.TestCase):
     def test_names(self):
         self.parameter("prompt")["name"] = "description"
         self.assertEqual(self.problems(), [])
-        for name in ("Bad name", "", "1st", "extra", "images", "x" * 65):
+        for name in ("Bad name", "", "1st", "extra", "x" * 65):
             self.parameter("description")["name"] = name
-            self.assertEqual(self.problems(), [(name, "Use lowercase letters, digits and _ for the name, starting with a letter.")] if name not in ("extra", "images") else [(name, "This name is reserved.")])
+            self.assertEqual(self.problems(), [(name, "Use lowercase letters, digits and _ for the name, starting with a letter.")] if name != "extra" else [(name, "This name is reserved.")])
             self.mapping["parameters"][0]["name"] = "description"
 
     def test_a_shared_name_keeps_its_meaning(self):
-        self.parameter("prompt")["name"] = "lyrics"
-        self.assertEqual(self.problems(), [("lyrics", "This name is reserved for another shared parameter.")])
+        for name in ("lyrics", "images"):
+            self.mapping["parameters"][0]["name"] = name
+            self.assertEqual(self.problems(), [(name, "This name is reserved for another shared parameter.")])
 
     def test_limits(self):
         width = self.parameter("width")

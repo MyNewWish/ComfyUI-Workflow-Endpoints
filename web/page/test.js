@@ -1,6 +1,7 @@
 // The Test tab: runs an endpoint through the public API, as any other program would.
 
 import { callApi } from "./api.js";
+import { fileInput, readFiles, rememberResults } from "./file_input.js";
 import { readValue, valueInput } from "./value_input.js";
 
 const $ = (id) => document.getElementById(id);
@@ -49,7 +50,7 @@ function fieldRow(parameter, path) {
   const row = $("field").content.firstElementChild.cloneNode(true);
   row.dataset.param = path;
   row.parameter = parameter;
-  row.field = valueInput(parameter, parameter.default);
+  row.field = parameter.type === "file" ? fileInput(parameter) : valueInput(parameter, parameter.default);
   if (parameter.kind === "seed") {
     row.field.required = false;
     row.field.value = "";
@@ -61,16 +62,25 @@ function fieldRow(parameter, path) {
   row.querySelector("label").textContent = path;
   row.querySelector(".error").id = `${row.field.id}-error`;
   row.querySelector("label").after(row.field);
-  const { minimum, maximum } = parameter;
-  const limits = [minimum != null && `at least ${minimum}`, maximum != null && `at most ${maximum}`].filter(Boolean);
-  row.querySelector(".hint").textContent = limits.join(", ");
+  row.querySelector(".hint").textContent = parameter.type === "file" ? fileHint(parameter) : limitsHint(parameter);
   return row;
 }
 
-function readForm() {
+function fileHint({ minimum, maximum }) {
+  if (maximum === 1) return minimum ? "Needed" : "Optional";
+  return minimum ? `At least ${minimum} of ${maximum}` : `Optional, up to ${maximum}`;
+}
+
+function limitsHint({ minimum, maximum }) {
+  const limits = [minimum != null && `at least ${minimum}`, maximum != null && `at most ${maximum}`].filter(Boolean);
+  return limits.join(", ");
+}
+
+async function readForm() {
   const values = {};
   for (const row of $("test-fields").children) {
-    const value = readValue(row.field);
+    const isFile = row.parameter.type === "file";
+    const value = isFile ? await readFiles(row.field, row.parameter) : readValue(row.field);
     if (value === null) continue; // left out, so the default or a random seed is used
     if (row.parameter.kind) values[row.parameter.name] = value;
     else (values.extra ??= {})[row.parameter.name] = value;
@@ -84,7 +94,7 @@ function showErrors(error) {
     const isThis = Boolean(error) && row.dataset.param === error.param;
     row.querySelector(".error").textContent = isThis ? error.message : "";
     row.field.setAttribute("aria-invalid", isThis);
-    if (isThis) row.field.focus();
+    if (isThis) (row.field.querySelector("input") ?? row.field).focus();
     found ||= isThis;
   }
   say(error && !found ? error.message : "");
@@ -94,13 +104,15 @@ $("test-form").noValidate = true; // the API checks the values, and its answer i
 $("test-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   showErrors(null);
-  const unreadable = [...$("test-fields").children].find((row) => row.field.validity.badInput);
+  const unreadable = [...$("test-fields").children].find((row) => row.field.validity?.badInput);
   if (unreadable) return showErrors({ param: unreadable.dataset.param, message: "This is not a number." });
   forgetJob();
   $("test-run").disabled = true;
   try {
     seedName = shown.parameters.find((parameter) => parameter.kind === "seed")?.name;
-    follow(await callApi(`templates/${encodeURIComponent(shown.name)}/jobs`, readForm()));
+    const { name } = shown;
+    const values = await readForm(); // uploads files, so the user may have moved on
+    if (shown.name === name) follow(await callApi(`templates/${encodeURIComponent(name)}/jobs`, values));
   } catch (error) {
     showErrors(error);
   } finally {
@@ -149,6 +161,7 @@ async function poll(id) {
 }
 
 function showJob() {
+  if (job.status === "succeeded") rememberResults(job);
   outOfDate = false;
   $("job").hidden = false;
   $("job-status").textContent = job.error ? `Failed. ${job.error.message}` : STATUSES[job.status];

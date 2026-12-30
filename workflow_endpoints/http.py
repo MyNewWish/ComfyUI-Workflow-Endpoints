@@ -11,6 +11,7 @@ from .catalog import LibraryTemplates, search
 from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
+from .files import Files
 from .jobs import Jobs
 from .requests import DownloadRequest, EndpointRequest, MappingRequest, ModelRequest, SuggestionRequest, read
 from .responses import PREFIX, reports_errors
@@ -28,7 +29,8 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
     downloads = Downloads(host, hugging_face)
     access = Access(store)
     access.add_routes(routes)
-    add_api_routes(routes, endpoints, Jobs(host, store, endpoints))
+    files = Files(host)
+    add_api_routes(routes, endpoints, Jobs(host, store, endpoints, files), files)
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)

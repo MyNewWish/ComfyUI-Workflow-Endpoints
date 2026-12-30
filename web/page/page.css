@@ -94,6 +94,10 @@ dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 
 .field { display: grid; gap: 4px; }
 .field p:empty { display: none; }
 .field > :not(label, p) { width: 100%; }
+.files { display: grid; gap: 6px; }
+.files > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.files input { flex: 1 1 200px; min-width: 0; }
+.files select { flex: 1 1 160px; min-width: 0; }
 #job p { margin: 0 0 8px; }
 #job-results { display: grid; gap: 16px; }
 #job-results figure { margin: 0; display: grid; gap: 6px; justify-items: start; }

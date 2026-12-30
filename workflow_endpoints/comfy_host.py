@@ -74,8 +74,16 @@ class ComfyHost:
         if not queue.delete_queue_item(lambda item: item[1] == job_id):
             queue.interrupt_if_running(job_id)
 
+    def input_folder(self):
+        return Path(folder_paths.get_input_directory())
+
+    def loader_name(self, file):
+        """What a node that loads files calls this one."""
+        path = f"{file['subfolder']}/{file['filename']}" if file["subfolder"] else file["filename"]
+        return f"{path} [{file['type']}]"
+
     def output_path(self, file):
-        """Where a result file is, or None if it is gone or outside ComfyUI's folders."""
+        """Where a file is, or None if it is gone or outside ComfyUI's folders."""
         directory = folder_paths.get_directory_by_type(file["type"])
         if directory is None:
             return None

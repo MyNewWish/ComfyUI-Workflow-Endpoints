@@ -5,7 +5,7 @@ import mimetypes
 from pathlib import PurePath
 from urllib.parse import quote
 
-from aiohttp import web
+from aiohttp import BodyPartReader, web
 
 from .errors import Refused
 from .requests import read_object
@@ -13,6 +13,7 @@ from .responses import PREFIX, reports_errors
 from .store import UNFINISHED
 
 MAX_WAIT = 300  # seconds
+_CHUNK = 256 * 1024  # bytes
 
 # Python only knows these on some computers.
 _MEDIA_TYPES = {
@@ -23,7 +24,12 @@ _MEDIA_TYPES = {
 }
 
 
-def add_api_routes(routes, endpoints, jobs):
+def add_api_routes(routes, endpoints, jobs, files):
+    @routes.post(PREFIX + "/v1/files")
+    @reports_errors
+    async def upload(request):
+        return web.json_response(await files.save(_uploaded(request), request.client_max_size), status=201)
+
     @routes.get(PREFIX + "/v1/templates")
     @reports_errors
     async def list_templates(request):
@@ -69,6 +75,20 @@ def add_api_routes(routes, endpoints, jobs):
     @reports_errors
     async def unknown(request):
         raise Refused(404, "not_found", f"There is no {request.method} {request.path}.")
+
+
+async def _uploaded(request):
+    """The bytes of the form field named file, as they arrive."""
+    if request.content_type == "multipart/form-data":
+        try:
+            async for part in await request.multipart():
+                if isinstance(part, BodyPartReader) and part.name == "file":
+                    while chunk := await part.read_chunk(_CHUNK):
+                        yield chunk
+                    return
+        except ValueError:
+            pass  # not a form after all
+    raise Refused(400, "invalid_request", "Send the file in a multipart form, in a field named file.", "file")
 
 
 def _wait(request):

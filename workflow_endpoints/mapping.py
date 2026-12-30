@@ -10,18 +10,35 @@ A mapping is a dict:
 
 A parameter's kind says what it means: one of PARAMETERS, or None for a setting
 that only this template has. Callers see the name, which the user can change. A
-hidden parameter always has its default. A suggestion leaves out minimum, maximum
-and hidden; a saved mapping has them all.
+hidden parameter always has its default. A suggestion can leave out minimum,
+maximum and hidden; a saved mapping has them all.
 
 A target is {node, input, convert}. Convert is left out unless a number is
 written to an input that takes integers:
   {to: "integer"} rounds it
   {to: "frames", fps, step, offset} turns seconds into offset + n * step frames
+
+A reference is a parameter that takes files. It has one target for each file, in
+the order callers send them, and no default. Its minimum says how many files it
+needs. The loaders of the others are taken out of the graph.
 """
 
 import copy
 import math
 import re
+
+from .definitions import (
+    choices,
+    file_kind,
+    has_file,
+    input_spec,
+    input_type,
+    is_link,
+    is_output,
+    title,
+    upstream,
+    without,
+)
 
 TASKS = (
     "text-to-image",
@@ -49,10 +66,14 @@ PARAMETERS = {
     "cfg": "number",
 }
 
-_RESERVED_NAMES = ("extra", "images", "videos", "audios", "mask", "model_3d")
+# Shared parameters that callers send files for, and the kind of file.
+REFERENCES = {"images": "image", "videos": "video", "audios": "audio", "mask": "image", "model_3d": "model"}
+SINGLE_REFERENCES = ("mask", "model_3d")  # the others take a list
+
+KINDS = {**PARAMETERS, **dict.fromkeys(REFERENCES, "file")}
+
 _ABOVE_ZERO = ("duration", "fps")
 _LARGEST = 1e100  # larger numbers overflow when they are multiplied
-_TYPES = {"INT": "integer", "FLOAT": "number", "STRING": "string", "BOOLEAN": "boolean", "COMBO": "choice"}
 
 
 def find_problems(graph, definitions, mapping):
@@ -76,19 +97,19 @@ def find_problems(graph, definitions, mapping):
             problems.append({"param": "outputs", "message": f"Node {node_id} is not in the graph."})
         elif not is_output(graph, definitions, node_id):
             problems.append({"param": "outputs", "message": f"Node {node_id} does not produce results."})
-    return problems
+    return problems or unsent_files(graph, definitions, mapping) or _removal_problems(graph, definitions, mapping)
 
 
 def _name_problem(name, kind, names, kinds):
-    if kind is not None and kind not in PARAMETERS:
+    if kind is not None and kind not in KINDS:
         return "This is not a known kind of parameter."
     if name in names:
         return "Another parameter has this name."
     if kind in kinds:
         return f"Another parameter is already the {kind}."
-    if name in _RESERVED_NAMES:
+    if name == "extra":
         return "This name is reserved."
-    if name in PARAMETERS and name != kind:
+    if name in KINDS and name != kind:
         return "This name is reserved for another shared parameter."
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
         return "Use lowercase letters, digits and _ for the name, starting with a letter."
@@ -98,6 +119,8 @@ def _name_problem(name, kind, names, kinds):
 def _parameter_problems(graph, definitions, parameter, set_by):
     if not parameter["targets"]:
         return ["Choose at least one node input."]
+    if parameter["kind"] in REFERENCES:
+        return _reference_problems(graph, definitions, parameter, set_by)
     value_type = parameter_type(graph, definitions, parameter)
     problems = []
     for target in parameter["targets"]:
@@ -122,6 +145,113 @@ def _parameter_problems(graph, definitions, parameter, set_by):
         if parameter["default"] not in allowed:
             problem = f"must be one of: {', '.join(map(str, allowed))}"
     return [f"The default {problem}."] if problem else []
+
+
+def _reference_problems(graph, definitions, parameter, set_by):
+    accepted, targets = REFERENCES[parameter["kind"]], parameter["targets"]
+    if parameter.get("hidden"):
+        return ["Files can't be hidden. Remove the parameter instead."]
+    if parameter["default"] is not None:
+        return ["Files have no default."]
+    if parameter.get("maximum") is not None:
+        return ["Choose node inputs to set the largest number of files."]
+    if parameter["kind"] in SINGLE_REFERENCES and len(targets) > 1:
+        return ["Choose one node input."]
+    least = parameter.get("minimum") or 0
+    if not isinstance(least, int) or not 0 <= least <= len(targets):
+        return [f"The least number of files must be from 0 to {len(targets)}."]
+    problems = []
+    for target in targets:
+        node_id, name = target["node"], target["input"]
+        problem = _missing_input(graph, node_id, name)
+        if not problem and (file_kind(graph, definitions, node_id, name) != accepted or target.get("convert")):
+            problem = f"Input {name} of node {node_id} takes no {accepted} files."
+        if not problem and (node_id, name) in set_by:
+            problem = f"Input {name} of node {node_id} is already set by {set_by[node_id, name]}."
+        set_by.setdefault((node_id, name), parameter["name"])
+        if problem:
+            problems.append(problem)
+    return problems
+
+
+def unsent_files(graph, definitions, mapping):
+    """Problems with files that the results need, but that callers can't send."""
+    problems = []
+    for node_id, name in _unmapped_samples(graph, definitions, mapping):
+        if _harm(graph, definitions, mapping, [node_id]):
+            accepted = file_kind(graph, definitions, node_id, name)
+            param = next(kind for kind, accepts in REFERENCES.items() if accepts == accepted)
+            message = f"{title(graph[node_id])} (node {node_id}) needs a file from callers. Add it here."
+            problems.append({"param": param, "message": message})
+    return problems
+
+
+def _removal_problems(graph, definitions, mapping):
+    """Problems with references that can't be left out as the mapping allows."""
+    problems = []
+    for parameter in references(mapping):
+        targets = parameter["targets"]
+        # The last file first, because leaving out one means leaving out all after it.
+        for number in range(len(targets), parameter.get("minimum") or 0, -1):
+            harm = _harm(graph, definitions, mapping, _loaders(graph, targets[number - 1 :]))
+            if harm:
+                message = f"Without file {number}{harm} Require at least {number}."
+                problems.append({"param": parameter["name"], "message": message})
+                break
+    return problems
+
+
+def least_files(graph, definitions, mapping, parameter):
+    """How few files a reference can do with."""
+    targets = parameter["targets"]
+    return next(
+        (n for n in range(len(targets), 0, -1) if _harm(graph, definitions, mapping, _loaders(graph, targets[n - 1 :]))), 0
+    )
+
+
+def _harm(graph, definitions, mapping, node_ids):
+    """What goes wrong if these nodes are taken out, as the end of a sentence, or None."""
+    left = without(graph, definitions, node_ids)
+    if any(node_id not in left for node_id in mapping["outputs"]):
+        return " there would be no result."
+    settings = [p for p in mapping["parameters"] if p["kind"] not in REFERENCES]
+    lost = next((p["name"] for p in settings for t in p["targets"] if t["node"] not in left), None)
+    return f", {lost} would set nothing." if lost else None
+
+
+def references(mapping):
+    return [p for p in mapping["parameters"] if p["kind"] in REFERENCES]
+
+
+def _loaders(graph, targets):
+    """The nodes that would load a sample file if they stayed."""
+    return [t["node"] for t in targets if has_file(graph, t["node"], t["input"])]
+
+
+def _unmapped_samples(graph, definitions, mapping):
+    """File inputs that the results use and that callers can't set, as (node ID, input)."""
+    mapped = {(t["node"], t["input"]) for p in references(mapping) for t in p["targets"]}
+    return [
+        (node_id, name)
+        for node_id in upstream(graph, mapping["outputs"])
+        for name, value in graph[node_id]["inputs"].items()
+        if not is_link(value)
+        and (node_id, name) not in mapped
+        and file_kind(graph, definitions, node_id, name)
+        and has_file(graph, node_id, name)
+    ]
+
+
+def place(graph, definitions, mapping, files):
+    """The graph with the files that callers sent, by parameter name, and without the loaders of the rest."""
+    graph = copy.deepcopy(graph)
+    unused = [node_id for node_id, _ in _unmapped_samples(graph, definitions, mapping)]
+    for parameter in references(mapping):
+        sent = files.get(parameter["name"], [])
+        unused += _loaders(graph, parameter["targets"][len(sent) :])
+        for target, file in zip(parameter["targets"], sent):
+            graph[target["node"]]["inputs"][target["input"]] = file
+    return without(graph, definitions, unused)
 
 
 def value_problem(parameter, value):
@@ -153,7 +283,7 @@ def public_path(parameter):
 def parameter_type(graph, definitions, parameter):
     """The type of a parameter. Template-specific ones take the type of the input they set."""
     if parameter["kind"]:
-        return PARAMETERS[parameter["kind"]]
+        return KINDS[parameter["kind"]]
     target = parameter["targets"][0]
     if target["node"] not in graph:
         return None
@@ -167,9 +297,10 @@ def parameter_choices(graph, definitions, parameter):
 
 
 def apply(graph, mapping, values):
-    """A copy of the graph with the given values, by parameter name, and defaults for the rest."""
+    """A copy of the graph with the given values, by parameter name, and defaults for the rest. Files are left alone."""
     graph = copy.deepcopy(graph)
-    parameters = [(p, values.get(p["name"], p["default"])) for p in mapping["parameters"]]
+    settings = [p for p in mapping["parameters"] if p["kind"] not in REFERENCES]
+    parameters = [(p, values.get(p["name"], p["default"])) for p in settings]
     fps = next((value for p, value in parameters if p["kind"] == "fps"), None)
     for parameter, value in parameters:
         for target in parameter["targets"]:
@@ -193,12 +324,11 @@ def _nearest(number):
 def target_problem(graph, definitions, target, value_type):
     """Why a value of this type can't be written to a node input, or None."""
     node_id, name, convert = target["node"], target["input"], target.get("convert")
-    if node_id not in graph:
-        return f"Node {node_id} is not in the graph."
-    if name not in graph[node_id]["inputs"]:
-        return f"Node {node_id} has no input {name}."
-    if is_link(graph[node_id]["inputs"][name]):
-        return f"Input {name} of node {node_id} is connected to another node."
+    problem = _missing_input(graph, node_id, name)
+    if problem:
+        return problem
+    if file_kind(graph, definitions, node_id, name):
+        return f"Input {name} of node {node_id} takes a file."
     accepted = input_type(graph, definitions, node_id, name)
     if convert and (value_type, accepted) == ("number", "integer"):
         if convert["to"] == "frames" and not (convert["fps"] > 0 and convert["step"] > 0):
@@ -209,45 +339,20 @@ def target_problem(graph, definitions, target, value_type):
     return None
 
 
+def _missing_input(graph, node_id, name):
+    if node_id not in graph:
+        return f"Node {node_id} is not in the graph."
+    if name not in graph[node_id]["inputs"]:
+        return f"Node {node_id} has no input {name}."
+    if is_link(graph[node_id]["inputs"][name]):
+        return f"Input {name} of node {node_id} is connected to another node."
+    return None
+
+
 def refused_parameter(errors, mapping):
     """The first parameter that ComfyUI objects to, and why, or None if it objects to something else."""
     owners = {(t["node"], t["input"]): p for p in mapping["parameters"] for t in p["targets"]}
     return next(((owners[key], e["message"]) for e in errors if (key := (e["node"], e["input"])) in owners), None)
-
-
-def is_output(graph, definitions, node_id):
-    return bool(definitions.get(graph[node_id]["class_type"], {}).get("output_node"))
-
-
-def input_specs(node, definitions):
-    """The definition of each input of a node: its type, then usually its options."""
-    groups = definitions.get(node["class_type"], {}).get("input", {})
-    return {name: spec for kind in ("required", "optional") for name, spec in groups.get(kind, {}).items()}
-
-
-def input_spec(graph, definitions, node_id, name):
-    """The type and options of one input. The type is None if it is unknown."""
-    spec = input_specs(graph[node_id], definitions).get(name, [None])
-    kind = "COMBO" if isinstance(spec[0], list) else spec[0]  # older nodes list the choices there
-    options = dict(spec[1]) if len(spec) > 1 else {}
-    if isinstance(spec[0], list):
-        options["options"] = spec[0]
-    return kind, options
-
-
-def input_type(graph, definitions, node_id, name):
-    """The type of value an input takes, or None if callers can't give one."""
-    kind = input_spec(graph, definitions, node_id, name)[0]
-    # Some inputs take several types, such as "FLOAT,INT".
-    return next((_TYPES[k] for k in str(kind).split(",") if k in _TYPES), None)
-
-
-def choices(spec):
-    return list(spec[1].get("options") or [])
-
-
-def is_link(value):
-    return isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and isinstance(value[1], int)
 
 
 def _is_type(value, kind):

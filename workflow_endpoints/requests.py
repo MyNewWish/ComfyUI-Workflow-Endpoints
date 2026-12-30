@@ -40,7 +40,7 @@ class Target(BaseModel):
 class Parameter(BaseModel):
     name: str
     kind: str | None = None
-    default: StrictBool | StrictInt | FiniteNumber | StrictStr
+    default: StrictBool | StrictInt | FiniteNumber | StrictStr | None = None  # files have none
     minimum: StrictInt | FiniteNumber | None = None
     maximum: StrictInt | FiniteNumber | None = None
     hidden: bool = False

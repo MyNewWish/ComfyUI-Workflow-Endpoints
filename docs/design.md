@@ -136,7 +136,9 @@ Validation confirms that every mapped node and input exists and that value types
 
 ### Optional references
 
-When a caller leaves out an optional reference, its loader node is removed, along with links into optional inputs. If removal would break a required input or an output, that reference is marked required. The template's sample file is never used silently.
+When a caller leaves out an optional reference, its loader node is removed, along with links into optional inputs. A node that loses a required input is removed too, and so on. If that would remove a result, or a node that another parameter sets, the reference must be required. The template's sample file is never used silently: a loader that callers can't reach is removed in the same way, or the mapping is refused.
+
+A list such as `images` has one loader for each file, in order. Its minimum says how many are needed, so only the last ones can be left out. The mapping suggests at least one image, video, audio file or 3D model, even where the graph would run without. The user can lower that.
 
 ### Updates
 
@@ -265,6 +267,7 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 - An optional API key protects our API, MCP and admin routes, including their `/api` copies. It does **not** protect ComfyUI's own routes, such as `/prompt`, and the UI says so.
 - Only a salted hash of the key is stored. Callers send the key in an `Authorization: Bearer` or `X-API-Key` header. The page exchanges it for a cookie, because images and videos can't send headers. Changing the key ends every other session.
 - Every route needs the key unless it is listed as open: the page, its scripts and styles, and the sign-in route.
+- An uploaded file's type and extension come from its content, never from the name or type the caller gives. ComfyUI's own `--max-upload-size` is the limit.
 - Uploaded files are checked for type and size, and stored under generated names.
 
 ## 14. Build order

@@ -41,6 +41,26 @@ The answer is a job. If its `status` is still `queued` or `running` after `wait`
 
 `GET /workflow-endpoints/v1/templates` lists what is exposed, with each parameter's type, default and limits. Parameters listed under `extra` belong to that template only, and are sent inside an `extra` object.
 
+### Send files
+
+Templates that work on images, video, audio or 3D models list what they take in `parameters`, such as `images`. Upload a file first, then send its ID:
+
+```
+curl -F "file=@chair.png" http://127.0.0.1:8188/workflow-endpoints/v1/files
+
+curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_qwen_image_edit_2511/jobs?wait=60" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "make it blue", "images": [{"file_id": "f_..."}]}'
+```
+
+A file can also be `{"data": "<base64>"}`, or a result of an earlier job: `{"job_id": "...", "output": 0}`. `images`, `videos` and `audios` take a list; `mask` and `model_3d` take one file. Web addresses aren't supported.
+
+If you leave out an optional file, the template runs without it. Its sample file is never used.
+
+Files are kept in `workflow_endpoints` in ComfyUI's input folder, and can be up to ComfyUI's `--max-upload-size` (100 MB by default). Nothing removes them automatically.
+
+### Change or test an endpoint
+
 Under **Exposed**, **Edit** changes what callers can set and which results they get. **Test** runs an endpoint from the page.
 
 ## Protect it with an API key

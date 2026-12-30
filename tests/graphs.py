@@ -8,8 +8,13 @@ FLOAT = ["FLOAT", {}]
 TEXT = ["STRING", {"multiline": True}]
 
 
-def definition(output_node=False, **inputs):
-    return {"input": {"required": inputs}, "output_node": output_node}
+def definition(output_node=False, optional=None, **inputs):
+    return {"input": {"required": inputs, "optional": optional or {}}, "output_node": output_node}
+
+
+def numbered(least, kind="IMAGE"):
+    """An input that grows as more is connected: pictures.picture0, pictures.picture1 and so on."""
+    return ["COMFY_AUTOGROW_V3", {"template": {"input": {"required": {"p": [kind, {}]}}, "prefix": "picture", "min": least, "max": 9}}]
 
 
 DEFINITIONS = {
@@ -38,6 +43,22 @@ DEFINITIONS = {
     ),
     "MadeUpModel": definition(file=[["other.safetensors", "SDXL/a.safetensors"], {}]),
     "MadeUpPhoto": definition(image=[["a.png"], {"image_upload": True}]),
+    "MadeUpMovie": definition(file=["COMBO", {"options": [], "video_upload": True}]),
+    "MadeUpTune": definition(audio=["COMBO", {"options": [], "audio_upload": True}]),
+    "MadeUpShape": definition(model_file=["COMBO", {"options": ["none"], "file_upload": True}]),
+    "MadeUpBrush": definition(mask=["STRING", {"image_upload": True, "default": ""}]),
+    "MadeUpShrink": definition(image=["IMAGE", {}], width=INT),
+    "MadeUpGuide": definition(
+        text=TEXT, optional={"image1": ["IMAGE", {}], "image2": ["IMAGE", {}], "video": ["VIDEO", {}], "audio": ["AUDIO", {}],
+                             "area": ["MASK", {}], "shape": ["MESH", {}]},
+    ),
+    "MadeUpAlbum": definition(pictures=numbered(1)),
+    "MadeUpChoice": definition(
+        mode=["COMFY_DYNAMICCOMBO_V3", {"options": [
+            {"key": "one", "inputs": {"required": {}}},
+            {"key": "two", "inputs": {"required": {"first": ["IMAGE", {}]}, "optional": {"second": ["IMAGE", {}]}}},
+        ]}],
+    ),
 }
 
 
@@ -57,6 +78,16 @@ def text_to_image():
         "6": node("SaveMadeUpImage", images=["5", 0], filename_prefix="x"),
         "9": node("MadeUpLoader"),
     }
+
+
+def with_references():
+    """Two pictures guide the sampler. The second one is made smaller first."""
+    graph = text_to_image()
+    graph["1"] = node("MadeUpGuide", text="a red fox", image1=["20", 0], image2=["22", 0])
+    graph["20"] = node("MadeUpPhoto", image="a.png")
+    graph["21"] = node("MadeUpPhoto", image="b.png")
+    graph["22"] = node("MadeUpShrink", image=["21", 0], width=512)
+    return graph
 
 
 def text_to_video():

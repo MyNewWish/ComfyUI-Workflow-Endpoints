@@ -56,21 +56,34 @@ function parameterRow(parameter) {
   find(".shown").prepend(shown);
 
   const type = typeOf(parameter);
-  const field = valueInput({ type, choices: choicesFor(parameter) }, parameter.default);
-  field.addEventListener("input", () => (parameter.default = readValue(field)));
-  find(".default").append(field);
+  const isFile = type === "file";
+  if (isFile) {
+    find(".minimum-text").textContent = "Files needed";
+    find(".minimum").max = parameter.targets.length;
+    find(".minimum").step = 1;
+    find(".minimum").min = 0;
+    find(".add-target").textContent = "Accept another file";
+    find(".writes").textContent = parameter.targets.length > 1 ? "Loaded by, in this order" : "Loaded by";
+    parameter.minimum = Math.min(parameter.minimum ?? 0, parameter.targets.length);
+  } else {
+    const field = valueInput({ type, choices: choicesFor(parameter) }, parameter.default);
+    field.addEventListener("input", () => (parameter.default = readValue(field)));
+    find(".default").append(field);
+  }
+  find(".default").hidden = isFile;
+  find(".shown").hidden = isFile;
 
   const isNumber = type === "integer" || type === "number";
   for (const limit of ["minimum", "maximum"]) {
     const input = find(`.${limit}`);
-    input.closest("label").hidden = !isNumber;
+    input.closest("label").hidden = !isNumber && !(isFile && limit === "minimum");
     input.value = parameter[limit] ?? "";
     input.addEventListener("input", () => (parameter[limit] = readValue(input)));
   }
 
   find(".targets").append(...parameter.targets.map((_, index) => targetRow(parameter, index)));
   const unused = candidatesFor(parameter).filter((input) => !isUsed(input));
-  find(".add-target").hidden = !unused.length;
+  find(".add-target").hidden = !unused.length || kindOf(parameter)?.list === false;
   find(".add-target").addEventListener("click", () => {
     parameter.targets.push(targetFor(unused[0], parameter));
     drawParameters();
@@ -93,7 +106,7 @@ function targetRow(parameter, index) {
   select.addEventListener("change", () => {
     const input = inputs[select.selectedIndex];
     parameter.targets[index] = targetFor(input, parameter);
-    if (index === 0) parameter.default = currentValue(parameter.targets[0], input);
+    if (index === 0 && typeOf(parameter) !== "file") parameter.default = currentValue(parameter.targets[0], input);
     drawParameters();
   });
 
@@ -123,7 +136,7 @@ function drawChoices() {
     .filter((kind) => !parameters.some((parameter) => parameter.kind === kind.name))
     .map((kind) => ({ kind: kind.name, inputs: candidatesFor({ kind: kind.name, targets: [] }).filter((i) => !isUsed(i)) }))
     .filter(({ inputs }) => inputs.length);
-  const own = options.inputs.filter((input) => !isUsed(input));
+  const own = options.inputs.filter((input) => !isUsed(input) && input.type !== "file");
   const choices = [
     ...missing.map(({ kind, inputs }) => ({ text: kind, group: "Shared parameters", kind, input: inputs[0] })),
     ...own.map((input) => ({ text: describe(input), group: "Settings of this template (extra)", kind: null, input })),
@@ -141,7 +154,7 @@ function drawChoices() {
     const { kind, input } = choices[select.value];
     const parameter = { name: kind ?? newName(input.input), kind, minimum: null, maximum: null, hidden: false, targets: [] };
     parameter.targets.push(targetFor(input, parameter));
-    parameter.default = currentValue(parameter.targets[0], input);
+    parameter.default = input.type === "file" ? null : currentValue(parameter.targets[0], input);
     parameters.push(parameter);
     drawParameters();
     $("parameters").lastElementChild.querySelector(".name").focus();
@@ -156,8 +169,12 @@ function newName(text) {
   return name;
 }
 
+function kindOf(parameter) {
+  return options.kinds.find((kind) => kind.name === parameter.kind);
+}
+
 function typeOf(parameter) {
-  if (parameter.kind) return options.kinds.find((kind) => kind.name === parameter.kind).type;
+  if (parameter.kind) return kindOf(parameter).type;
   return inputOf(parameter.targets[0])?.type;
 }
 
@@ -167,6 +184,7 @@ function choicesFor(parameter) {
 
 function candidatesFor(parameter) {
   const type = typeOf(parameter);
+  if (type === "file") return options.inputs.filter((input) => input.accepts === kindOf(parameter).accepts);
   return options.inputs.filter((input) => input.type === type || (type === "number" && input.type === "integer"));
 }
 

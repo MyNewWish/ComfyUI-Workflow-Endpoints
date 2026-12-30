@@ -111,6 +111,12 @@ class FakeHost:
         elif self.queue[job_id]["status"] == "running":
             self.queue[job_id] = {"status": "cancelled"}
 
+    def input_folder(self):
+        return Path(self.directory) / "input"
+
+    def loader_name(self, file):
+        return f"{file['subfolder']}/{file['filename']} [{file['type']}]"
+
     def output_path(self, file):
         path = Path(self.directory) / file["type"] / file["subfolder"] / file["filename"]
         return path if path.is_file() else None

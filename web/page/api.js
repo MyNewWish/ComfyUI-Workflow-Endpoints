@@ -17,10 +17,12 @@ export function callApi(path, body, method) {
   return send(`v1/${path}`, body, method);
 }
 
-/** Calls any of the node's routes. Errors carry the status, and the param at fault if there is one. */
+/** Calls any of the node's routes, with an object or a form. Errors carry the status, and the param at fault if there is one. */
 export async function send(path, body, method = body ? "POST" : "GET") {
   const options = { method };
-  if (body) {
+  if (body instanceof FormData) {
+    options.body = body;
+  } else if (body) {
     options.headers = { "Content-Type": "application/json" };
     options.body = JSON.stringify(body);
   }
