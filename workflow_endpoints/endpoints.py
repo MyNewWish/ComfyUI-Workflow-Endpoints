@@ -8,16 +8,15 @@ from .errors import Refused
 from .mapping import (
     KINDS,
     REFERENCES,
-    SINGLE_REFERENCES,
     TASKS,
     apply,
     find_problems,
+    is_reference,
     parameter_choices,
     parameter_type,
-    place,
     public_parameters,
-    references,
     refused_parameter,
+    with_fewest_files,
 )
 from .store import NameTaken, now
 from .suggestion import candidates, suggest
@@ -108,11 +107,11 @@ class Endpoints:
             message = " ".join(f"{p['param']}: {p['message']}" for p in problems)
             raise Refused(422, "invalid_mapping", message, problems[0]["param"])
         graph = apply(graph, mapping, {})
-        errors = await self._objections(graph) or await self._objections(_with_fewest_files(graph, definitions, mapping))
+        errors = await self._objections(graph) or await self._objections(with_fewest_files(graph, definitions, mapping))
         refused = refused_parameter(errors, mapping)
         if refused:
             name = refused[0]["name"]
-            raise Refused(422, "invalid_mapping", f"{name}: ComfyUI refused {'the file' if refused[0]['kind'] in REFERENCES else 'the default'}. {refused[1]}", name)
+            raise Refused(422, "invalid_mapping", f"{name}: ComfyUI refused {'the file' if is_reference(refused[0]) else 'the default'}. {refused[1]}", name)
         if errors:
             raise _cannot_run(errors, graph)
         parameters = [{**p, "type": parameter_type(graph, definitions, p)} for p in mapping["parameters"]]
@@ -141,30 +140,15 @@ def _cannot_run(errors, graph):
 
 
 def _options(graph, definitions):
-    kinds = [{"name": name, "type": value_type} for name, value_type in KINDS.items()]
-    for kind in kinds:
-        if kind["name"] in REFERENCES:
-            kind.update(_file_rules(kind["name"]))
+    kinds = [{"name": name, "type": value_type, **REFERENCES.get(name, {})} for name, value_type in KINDS.items()]
     return {"tasks": TASKS, "kinds": kinds, **candidates(graph, definitions)}
 
 
-def _file_rules(kind):
-    return {"accepts": REFERENCES[kind], "list": kind not in SINGLE_REFERENCES}
-
-
-def _with_fewest_files(graph, definitions, mapping):
-    files = {
-        p["name"]: [graph[t["node"]]["inputs"][t["input"]] for t in p["targets"][: p["minimum"] or 0]]
-        for p in references(mapping)
-    }
-    return place(graph, definitions, mapping, files)
-
-
 def _public_parameter(parameter, graph, definitions):
-    if parameter["kind"] in REFERENCES:
+    if is_reference(parameter):
         described = {key: parameter[key] for key in ("name", "kind", "type")}
         limits = {"minimum": parameter["minimum"] or 0, "maximum": len(parameter["targets"])}
-        return {**described, **_file_rules(parameter["kind"]), **limits}
+        return {**described, **REFERENCES[parameter["kind"]], **limits}
     described = {key: parameter[key] for key in ("name", "kind", "type", "default")}
     described.update({key: parameter[key] for key in ("minimum", "maximum") if parameter[key] is not None})
     if parameter["type"] == "choice":

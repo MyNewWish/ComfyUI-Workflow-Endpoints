@@ -60,6 +60,13 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(found["1"]["inputs"]["area"], ["30", 0])
 
 
+    def test_a_loader_that_cannot_do_without_a_file_is_removed_even_if_it_names_none(self):
+        graph = with_references()
+        graph["21"]["inputs"]["image"] = ""
+
+        self.assertNotIn("21", self.placed("x", graph=graph))
+
+
 class WithoutTest(unittest.TestCase):
     def test_numbered_inputs_can_be_dropped_after_the_required_ones(self):
         graph = {
@@ -122,6 +129,37 @@ class ReferenceProblemsTest(unittest.TestCase):
             [("images", "Without file 2, width would set nothing. Require at least 2.")],
         )
 
+    def blended(self):
+        """Both pictures go through one node, which guides the sampler only if there are pictures."""
+        graph = with_references()
+        graph["1"]["inputs"] = {"text": "a red fox", "image1": ["22", 0]}
+        graph["22"] = node("MadeUpBlend", first=["20", 0], second=["21", 0])
+        return graph
+
+    def test_leaving_out_a_file_must_not_drop_another_one(self):
+        expected = [("images", "Without file 2, another file of images would not be used. Require at least 2.")]
+
+        self.assertEqual(self.problems(reference("images", "20", "21"), graph=self.blended()), expected)
+        self.assertEqual(self.problems(reference("images", "20", "21", minimum=2), graph=self.blended()), [])
+
+    def test_leaving_out_a_mask_must_not_drop_the_picture(self):
+        graph = self.blended()
+        graph["22"] = node("MadeUpCutout", image=["20", 0], area=["21", 0])
+
+        self.assertEqual(
+            self.problems(reference("images", "20"), reference("mask", "21"), graph=graph),
+            [
+                ("images", "Without file 1, another file of mask would not be used. Require at least 1."),
+                ("mask", "Without file 1, another file of images would not be used. Require at least 1."),
+            ],
+        )
+
+    def test_a_sample_beside_a_file_that_callers_send(self):
+        self.assertEqual(
+            self.problems(reference("images", "20"), graph=self.blended()),
+            [("images", "MadeUpPhoto (node 21) needs a file from callers. Add it here.")],
+        )
+
     def test_a_needed_sample_that_callers_cannot_replace(self):
         graph = with_references()
         graph["5"] = node("MadeUpFilter", image=["20", 0], strength=1.0)
@@ -168,6 +206,13 @@ class SuggestReferencesTest(unittest.TestCase):
 
         graph["3"] = node("MadeUpShrink", image=["21", 0], width=64)
         self.assertEqual(self.references(graph), {"images": (["20", "21"], 2)})
+
+    def test_files_that_are_only_used_together_are_all_required(self):
+        graph = with_references()
+        graph["1"]["inputs"] = {"text": "a red fox", "image1": ["22", 0]}
+        graph["22"] = node("MadeUpCutout", image=["20", 0], area=["21", 0])
+
+        self.assertEqual(self.references(graph), {"images": (["20"], 1), "mask": (["21"], 1)})
 
     def test_every_kind(self):
         graph = text_to_image()

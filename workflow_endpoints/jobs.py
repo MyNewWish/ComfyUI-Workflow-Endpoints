@@ -9,31 +9,22 @@ from dataclasses import dataclass, field
 
 from .endpoints import describe_errors
 from .errors import Refused, explain
-from .files import NO_WEB_ADDRESSES, is_web_address, kind_of
 from .mapping import (
-    REFERENCES,
-    SINGLE_REFERENCES,
     apply,
+    is_reference,
     place,
     public_parameters,
     public_path,
-    references,
     refused_parameter,
     unsent_files,
     value_problem,
 )
+from .sent_files import FileReader
 from .store import UNFINISHED, now
 
 log = logging.getLogger("workflow_endpoints")
 
 _CHECK_EVERY = 0.25  # seconds
-_KIND_NAMES = {
-    "image": "an image",
-    "video": "a video",
-    "audio": "an audio file",
-    "model": "a 3D model",
-    None: "another kind of file",
-}
 _MAX_SEED = 2**31 - 1  # accepted by every node, and exact in JavaScript
 
 
@@ -51,7 +42,7 @@ class Jobs:
         self._host = host
         self._store = store
         self._endpoints = endpoints
-        self._files = files
+        self._reader = FileReader(host, files, self.output)
         self._runs = {}  # by job ID
         self._watcher = None
         error = {"code": "comfyui_restarted", "message": "ComfyUI stopped before this job finished."}
@@ -65,15 +56,12 @@ class Jobs:
         for problem in unsent_files(graph, definitions, mapping):
             raise Refused(409, "endpoint_needs_edit", f"Edit this endpoint first. {problem['message']}", problem["param"])
         values = _values(mapping, given)
-        saved = []  # IDs of files that came inside the request
+        sent = await self._reader.read(mapping, given)
         try:
-            sent = {p["name"]: await self._sent(p, given.get(p["name"]), saved) for p in references(mapping)}
-            files = {name: [self._host.loader_name(file) for _, file in items] for name, items in sent.items()}
-            graph = place(apply(graph, mapping, values), definitions, mapping, files)
-            return await self._start(endpoint, graph, {**_public_values(mapping, values), **_public_files(mapping, sent)})
+            graph = place(apply(graph, mapping, values), definitions, mapping, sent.loaded)
+            return await self._start(endpoint, graph, {**_public_values(mapping, values), **sent.records})
         except BaseException:
-            for file_id in saved:
-                self._files.remove(file_id)
+            self._reader.discard(sent)
             raise
 
     async def _start(self, endpoint, graph, parameters):
@@ -100,57 +88,6 @@ class Jobs:
             raise
         self._follow(job["id"])
         return job
-
-    async def _sent(self, parameter, given, saved):
-        """The files sent for a reference, as (what to record, file) pairs."""
-        name = parameter["name"]
-        if parameter["kind"] in SINGLE_REFERENCES:
-            if isinstance(given, list):
-                raise Refused(400, "invalid_parameter", f"{name} must be one file, not a list.", name)
-            given = [] if given is None else [given]
-        given = [] if given is None else given
-        if not isinstance(given, list):
-            raise Refused(400, "invalid_parameter", f"{name} must be a list.", name)
-        least, most = parameter["minimum"] or 0, len(parameter["targets"])
-        if len(given) > most:
-            raise Refused(400, "invalid_parameter", f"{name} takes at most {_count(most)}.", name)
-        if len(given) < least:
-            raise Refused(400, "missing_parameter", f"{name} needs at least {_count(least)}.", name)
-        found = []
-        for number, item in enumerate(given):
-            try:
-                found.append(await self._file(item, REFERENCES[parameter["kind"]], saved))
-            except ValueError as error:
-                place = name if parameter["kind"] in SINGLE_REFERENCES else f"{name}[{number}]"
-                raise Refused(400, "invalid_parameter", f"{place}: {error}", name) from None
-        return found
-
-    async def _file(self, item, accepted, saved):
-        """What to record for a file, and the file as ComfyUI describes it. ValueError says why it can't be used."""
-        if is_web_address(item) or (isinstance(item, dict) and "url" in item):
-            raise ValueError(NO_WEB_ADDRESSES)
-        keys = set(item) if isinstance(item, dict) else set()
-        if keys == {"data"}:
-            file_id = await self._files.save_base64(item["data"])
-            saved.append(file_id)
-            item, keys = {"file_id": file_id}, {"file_id"}
-        if keys == {"file_id"}:
-            record, file = item, await asyncio.to_thread(self._files.find, item["file_id"])
-            if file is None:
-                raise ValueError("There is no uploaded file with this ID.")
-            path = self._host.output_path(file)
-        elif keys in ({"job_id"}, {"job_id", "output"}):
-            record = {"job_id": item["job_id"], "output": item.get("output", 0)}
-            try:
-                file, path = await self.output(str(record["job_id"]), str(record["output"]))
-            except Refused as refusal:
-                raise ValueError(refusal.body["message"]) from None
-        else:
-            raise ValueError("Send an object with file_id, data or job_id.")
-        kind = await asyncio.to_thread(kind_of, path)
-        if kind != accepted:
-            raise ValueError(f"This is {_KIND_NAMES[kind]}, not {_KIND_NAMES[accepted]}.")
-        return record, file
 
     async def get(self, job_id):
         job = await asyncio.to_thread(self._store.job, job_id)
@@ -243,28 +180,17 @@ def _values(mapping, given):
     return {**_checked(shared, given, ""), **_checked(extra, given_extra, "extra.")}
 
 
-def _public_files(mapping, sent):
-    """The files in the shape callers send them, without their data."""
-    records = {p["name"]: [record for record, _ in sent[p["name"]]] for p in references(mapping)}
-    single = {p["name"] for p in references(mapping) if p["kind"] in SINGLE_REFERENCES}
-    return {name: next(iter(items), None) if name in single else items for name, items in records.items()}
-
-
-def _count(number):
-    return f"{number} file" if number == 1 else f"{number} files"
-
-
 def _checked(parameters, given, prefix):
     for name, value in given.items():
         if name not in parameters:
             known = ", ".join(prefix + n for n in parameters) or "none"
             raise Refused(400, "unknown_parameter", f"There is no parameter {prefix}{name}. Known: {known}.", prefix + name)
-        if parameters[name]["kind"] in REFERENCES:
+        if is_reference(parameters[name]):
             continue  # checked with the files
         problem = value_problem(parameters[name], value)
         if problem:
             raise Refused(400, "invalid_parameter", f"{prefix}{name} {problem}.", prefix + name)
-    values = {name: given.get(name, p["default"]) for name, p in parameters.items() if p["kind"] not in REFERENCES}
+    values = {name: given.get(name, p["default"]) for name, p in parameters.items() if not is_reference(p)}
     for name, parameter in parameters.items():
         if parameter["kind"] == "seed" and name not in given:
             values[name] = _random_seed(parameter)

@@ -52,6 +52,8 @@ DEFINITIONS = {
         text=TEXT, optional={"image1": ["IMAGE", {}], "image2": ["IMAGE", {}], "video": ["VIDEO", {}], "audio": ["AUDIO", {}],
                              "area": ["MASK", {}], "shape": ["MESH", {}]},
     ),
+    "MadeUpBlend": definition(first=["IMAGE", {}], second=["IMAGE", {}]),
+    "MadeUpCutout": definition(image=["IMAGE", {}], area=["MASK", {}]),
     "MadeUpAlbum": definition(pictures=numbered(1)),
     "MadeUpChoice": definition(
         mode=["COMFY_DYNAMICCOMBO_V3", {"options": [

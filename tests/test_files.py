@@ -150,7 +150,8 @@ class ReferencesTest(FilesTestCase):
     async def test_references_that_cannot_be_used(self):
         _, sound = await self.upload(b"fLaC" + b"\0" * 20)
         for given, message in (
-            ("http://x/a.png", "images must be a list."),
+            ("a.png", "images must be a list."),
+            ("http://x/a.png", "images: Web addresses aren't supported. Upload the file, or send it as base64 data."),
             (["https://x/a.png"], "images[0]: Web addresses aren't supported. Upload the file, or send it as base64 data."),
             ([{"url": "https://x/a.png"}], "images[0]: Web addresses aren't supported. Upload the file, or send it as base64 data."),
             ([{"data": "https://x/a.png"}], "images[0]: Web addresses aren't supported. Upload the file, or send it as base64 data."),

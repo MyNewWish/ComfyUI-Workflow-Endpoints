@@ -136,7 +136,7 @@ Validation confirms that every mapped node and input exists and that value types
 
 ### Optional references
 
-When a caller leaves out an optional reference, its loader node is removed, along with links into optional inputs. A node that loses a required input is removed too, and so on. If that would remove a result, or a node that another parameter sets, the reference must be required. The template's sample file is never used silently: a loader that callers can't reach is removed in the same way, or the mapping is refused.
+When a caller leaves out an optional reference, its loader node is removed, along with links into optional inputs. A node that loses a required input is removed too, and so on. If that would remove a result, a node that another parameter sets, or the only use of another file, the reference must be required. The template's sample file is never used silently: a loader that callers can't reach is removed in the same way, or the mapping is refused.
 
 A list such as `images` has one loader for each file, in order. Its minimum says how many are needed, so only the last ones can be left out. The mapping suggests at least one image, video, audio file or 3D model, even where the graph would run without. The user can lower that.
 

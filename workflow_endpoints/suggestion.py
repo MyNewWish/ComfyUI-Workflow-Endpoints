@@ -3,8 +3,8 @@
 Rules look at input names, types, links and titles, never at the name of a template.
 """
 
-from .definitions import choices, file_kind, has_file, input_spec, input_type, is_link, is_output, title, upstream
-from .mapping import PARAMETERS, REFERENCES, SINGLE_REFERENCES, least_files, target_problem
+from .definitions import choices, file_kind, input_spec, input_type, is_link, is_output, needs_file, title, upstream
+from .mapping import PARAMETERS, REFERENCES, least_files, references, target_problem, usual_reference
 
 _PROMPT_INPUTS = ("text", "prompt", "caption", "tags", "value")
 _FPS_INPUTS = ("fps", "frame_rate")
@@ -25,11 +25,10 @@ def suggest(graph, definitions):
             parameters.append({"name": kind, "kind": kind, "type": value_type, "default": default, "targets": targets})
     outputs = search.outputs()
     mapping = {"task": search.task(outputs), "parameters": parameters + search.references(outputs), "outputs": outputs}
-    for parameter in mapping["parameters"]:
-        if parameter["kind"] in REFERENCES:
-            # Pictures are rarely meant to be left out, even where the graph would still run.
-            usual = 0 if parameter["kind"] == "mask" else 1
-            parameter["minimum"] = max(usual, least_files(graph, definitions, mapping, parameter))
+    for parameter in references(mapping):
+        # Pictures are rarely meant to be left out, even where the graph would still run.
+        usual = 0 if parameter["kind"] == "mask" else 1
+        parameter["minimum"] = max(usual, least_files(graph, definitions, mapping, parameter))
     return mapping
 
 
@@ -113,12 +112,12 @@ class _Search:
                 if not accepted or is_link(value):
                     continue
                 is_mask = accepted == "image" and "mask" not in targets and self._is_mask(node_id, name)
-                kind = "mask" if is_mask else next(k for k, accepts in REFERENCES.items() if accepts == accepted)
-                if is_mask or has_file(self._graph, node_id, name):
+                kind = "mask" if is_mask else usual_reference(accepted)
+                if is_mask or needs_file(self._graph, self._definitions, node_id, name):
                     targets.setdefault(kind, []).append({"node": node_id, "input": name})
         return [
-            {"name": k, "kind": k, "type": "file", "default": None, "targets": found[:1] if k in SINGLE_REFERENCES else found}
-            for k in REFERENCES
+            {"name": k, "kind": k, "type": "file", "default": None, "targets": found if rules["list"] else found[:1]}
+            for k, rules in REFERENCES.items()
             if (found := targets.get(k))
         ]
 

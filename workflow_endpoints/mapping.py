@@ -30,11 +30,11 @@ import re
 from .definitions import (
     choices,
     file_kind,
-    has_file,
     input_spec,
     input_type,
     is_link,
     is_output,
+    needs_file,
     title,
     upstream,
     without,
@@ -66,14 +66,37 @@ PARAMETERS = {
     "cfg": "number",
 }
 
-# Shared parameters that callers send files for, and the kind of file.
-REFERENCES = {"images": "image", "videos": "video", "audios": "audio", "mask": "image", "model_3d": "model"}
-SINGLE_REFERENCES = ("mask", "model_3d")  # the others take a list
+# Shared parameters that callers send files for: the kind of file, and whether they take a list.
+REFERENCES = {
+    "images": {"accepts": "image", "list": True},
+    "videos": {"accepts": "video", "list": True},
+    "audios": {"accepts": "audio", "list": True},
+    "mask": {"accepts": "image", "list": False},
+    "model_3d": {"accepts": "model", "list": False},
+}
 
 KINDS = {**PARAMETERS, **dict.fromkeys(REFERENCES, "file")}
 
 _ABOVE_ZERO = ("duration", "fps")
 _LARGEST = 1e100  # larger numbers overflow when they are multiplied
+
+
+def is_reference(parameter):
+    return parameter["kind"] in REFERENCES
+
+
+def references(mapping):
+    return [p for p in mapping["parameters"] if is_reference(p)]
+
+
+def settings(mapping):
+    """The parameters that aren't references."""
+    return [p for p in mapping["parameters"] if not is_reference(p)]
+
+
+def usual_reference(accepted):
+    """The reference that a file of this kind is most likely sent for."""
+    return next(kind for kind, rules in REFERENCES.items() if rules["accepts"] == accepted)
 
 
 def find_problems(graph, definitions, mapping):
@@ -119,7 +142,7 @@ def _name_problem(name, kind, names, kinds):
 def _parameter_problems(graph, definitions, parameter, set_by):
     if not parameter["targets"]:
         return ["Choose at least one node input."]
-    if parameter["kind"] in REFERENCES:
+    if is_reference(parameter):
         return _reference_problems(graph, definitions, parameter, set_by)
     value_type = parameter_type(graph, definitions, parameter)
     problems = []
@@ -148,14 +171,15 @@ def _parameter_problems(graph, definitions, parameter, set_by):
 
 
 def _reference_problems(graph, definitions, parameter, set_by):
-    accepted, targets = REFERENCES[parameter["kind"]], parameter["targets"]
+    rules, targets = REFERENCES[parameter["kind"]], parameter["targets"]
+    accepted = rules["accepts"]
     if parameter.get("hidden"):
         return ["Files can't be hidden. Remove the parameter instead."]
     if parameter["default"] is not None:
         return ["Files have no default."]
     if parameter.get("maximum") is not None:
         return ["Choose node inputs to set the largest number of files."]
-    if parameter["kind"] in SINGLE_REFERENCES and len(targets) > 1:
+    if not rules["list"] and len(targets) > 1:
         return ["Choose one node input."]
     least = parameter.get("minimum") or 0
     if not isinstance(least, int) or not 0 <= least <= len(targets):
@@ -179,8 +203,7 @@ def unsent_files(graph, definitions, mapping):
     problems = []
     for node_id, name in _unmapped_samples(graph, definitions, mapping):
         if _harm(graph, definitions, mapping, [node_id]):
-            accepted = file_kind(graph, definitions, node_id, name)
-            param = next(kind for kind, accepts in REFERENCES.items() if accepts == accepted)
+            param = usual_reference(file_kind(graph, definitions, node_id, name))
             message = f"{title(graph[node_id])} (node {node_id}) needs a file from callers. Add it here."
             problems.append({"param": param, "message": message})
     return problems
@@ -190,23 +213,27 @@ def _removal_problems(graph, definitions, mapping):
     """Problems with references that can't be left out as the mapping allows."""
     problems = []
     for parameter in references(mapping):
-        targets = parameter["targets"]
-        # The last file first, because leaving out one means leaving out all after it.
-        for number in range(len(targets), parameter.get("minimum") or 0, -1):
-            harm = _harm(graph, definitions, mapping, _loaders(graph, targets[number - 1 :]))
-            if harm:
-                message = f"Without file {number}{harm} Require at least {number}."
-                problems.append({"param": parameter["name"], "message": message})
-                break
+        least, harm = _least_files(graph, definitions, mapping, parameter)
+        if least > (parameter.get("minimum") or 0):
+            message = f"Without file {least}{harm} Require at least {least}."
+            problems.append({"param": parameter["name"], "message": message})
     return problems
 
 
 def least_files(graph, definitions, mapping, parameter):
     """How few files a reference can do with."""
+    return _least_files(graph, definitions, mapping, parameter)[0]
+
+
+def _least_files(graph, definitions, mapping, parameter):
+    """How few files a reference can do with, and what goes wrong with one less."""
     targets = parameter["targets"]
-    return next(
-        (n for n in range(len(targets), 0, -1) if _harm(graph, definitions, mapping, _loaders(graph, targets[n - 1 :]))), 0
-    )
+    # Only the last files can be left out, so leaving out one means leaving out all after it.
+    for number in range(len(targets), 0, -1):
+        harm = _harm(graph, definitions, mapping, _loaders(graph, definitions, targets[number - 1 :]))
+        if harm:
+            return number, harm
+    return 0, None
 
 
 def _harm(graph, definitions, mapping, node_ids):
@@ -214,18 +241,18 @@ def _harm(graph, definitions, mapping, node_ids):
     left = without(graph, definitions, node_ids)
     if any(node_id not in left for node_id in mapping["outputs"]):
         return " there would be no result."
-    settings = [p for p in mapping["parameters"] if p["kind"] not in REFERENCES]
-    lost = next((p["name"] for p in settings for t in p["targets"] if t["node"] not in left), None)
-    return f", {lost} would set nothing." if lost else None
+    lost = next((p["name"] for p in settings(mapping) for t in p["targets"] if t["node"] not in left), None)
+    if lost:
+        return f", {lost} would set nothing."
+    # A node that needs two files goes when either is missing, and then the other one has no effect.
+    dropped = set(upstream(graph, mapping["outputs"])) - set(upstream(left, mapping["outputs"])) - set(node_ids)
+    unused = next((p["name"] for p in references(mapping) for t in p["targets"] if t["node"] in dropped), None)
+    return f", another file of {unused} would not be used." if unused else None
 
 
-def references(mapping):
-    return [p for p in mapping["parameters"] if p["kind"] in REFERENCES]
-
-
-def _loaders(graph, targets):
-    """The nodes that would load a sample file if they stayed."""
-    return [t["node"] for t in targets if has_file(graph, t["node"], t["input"])]
+def _loaders(graph, definitions, targets):
+    """The nodes that have to go if no file is sent for these targets."""
+    return [t["node"] for t in targets if needs_file(graph, definitions, t["node"], t["input"])]
 
 
 def _unmapped_samples(graph, definitions, mapping):
@@ -238,7 +265,7 @@ def _unmapped_samples(graph, definitions, mapping):
         if not is_link(value)
         and (node_id, name) not in mapped
         and file_kind(graph, definitions, node_id, name)
-        and has_file(graph, node_id, name)
+        and needs_file(graph, definitions, node_id, name)
     ]
 
 
@@ -248,10 +275,19 @@ def place(graph, definitions, mapping, files):
     unused = [node_id for node_id, _ in _unmapped_samples(graph, definitions, mapping)]
     for parameter in references(mapping):
         sent = files.get(parameter["name"], [])
-        unused += _loaders(graph, parameter["targets"][len(sent) :])
+        unused += _loaders(graph, definitions, parameter["targets"][len(sent) :])
         for target, file in zip(parameter["targets"], sent):
             graph[target["node"]]["inputs"][target["input"]] = file
     return without(graph, definitions, unused)
+
+
+def with_fewest_files(graph, definitions, mapping):
+    """The graph as it runs when callers send only the files they must. The samples stand in for those."""
+    files = {
+        p["name"]: [graph[t["node"]]["inputs"][t["input"]] for t in p["targets"][: p["minimum"] or 0]]
+        for p in references(mapping)
+    }
+    return place(graph, definitions, mapping, files)
 
 
 def value_problem(parameter, value):
@@ -299,8 +335,7 @@ def parameter_choices(graph, definitions, parameter):
 def apply(graph, mapping, values):
     """A copy of the graph with the given values, by parameter name, and defaults for the rest. Files are left alone."""
     graph = copy.deepcopy(graph)
-    settings = [p for p in mapping["parameters"] if p["kind"] not in REFERENCES]
-    parameters = [(p, values.get(p["name"], p["default"])) for p in settings]
+    parameters = [(p, values.get(p["name"], p["default"])) for p in settings(mapping)]
     fps = next((value for p, value in parameters if p["kind"] == "fps"), None)
     for parameter, value in parameters:
         for target in parameter["targets"]:

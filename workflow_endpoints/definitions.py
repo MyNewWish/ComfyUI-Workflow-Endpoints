@@ -2,7 +2,6 @@
 
 _TYPES = {"INT": "integer", "FLOAT": "number", "STRING": "string", "BOOLEAN": "boolean", "COMBO": "choice"}
 _FILE_KINDS = {"image_upload": "image", "video_upload": "video", "audio_upload": "audio", "file_upload": "model"}
-_NO_FILE = ("", "none", None)
 
 
 def title(node):
@@ -50,9 +49,12 @@ def file_kind(graph, definitions, node_id, name):
     return next((kind for key, kind in _FILE_KINDS.items() if options.get(key)), None)
 
 
-def has_file(graph, node_id, name):
-    """Whether a file input names a file. Some can do without one."""
-    return graph[node_id]["inputs"].get(name) not in _NO_FILE
+def needs_file(graph, definitions, node_id, name):
+    """Whether a node would load a file, or fail, if callers sent none for this input."""
+    value = graph[node_id]["inputs"].get(name)
+    if input_type(graph, definitions, node_id, name) == "choice":
+        return value != "none"
+    return bool(value)  # such as a mask that is painted in ComfyUI, or left empty
 
 
 def upstream(graph, node_ids):
