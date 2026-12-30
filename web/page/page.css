@@ -61,3 +61,9 @@ dialog #outputs label { display: block; font-size: 14px; color: var(--text); }
 dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 0 0; padding: 0; }
 .hint { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .error { color: var(--bad); }
+#downloads { margin-bottom: 20px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+#downloads p { margin: 0 0 6px; }
+#downloads progress { width: 100%; accent-color: var(--accent); }
+#downloads ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
+#downloads li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) minmax(0, 1fr) 80px; gap: 12px; align-items: center; min-height: 40px; }
+#downloads .name { overflow-wrap: anywhere; }

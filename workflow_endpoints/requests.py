@@ -29,6 +29,15 @@ class Mapping(BaseModel):
     outputs: list[str]
 
 
+class DownloadRequest(BaseModel):
+    template: str
+
+
+class ModelRequest(BaseModel):
+    directory: str
+    name: str
+
+
 class SuggestionRequest(BaseModel):
     template: str
     graph: dict[str, GraphNode]

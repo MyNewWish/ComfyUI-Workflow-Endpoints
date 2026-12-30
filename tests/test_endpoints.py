@@ -99,6 +99,19 @@ class EndpointsTest(RouteTestCase):
             self.assertIn("checkpoints/a.safetensors", body["message"])
             self.assertNotIn("b.safetensors", body["message"])
 
+    async def test_a_model_kept_in_a_subfolder_is_loaded_from_there(self):
+        self.host.add_template("tidy", node(1, models=[model("a.safetensors")]))
+        self.host.find_model = lambda directory, name: "SDXL/a.safetensors"
+        graph = text_to_image()
+        graph["70"] = graph_node("MadeUpModel", file="a.safetensors")
+        graph["1"]["inputs"]["text"] = "a.safetensors"  # not a model, so it stays
+
+        await self.expose("tidy", graph)
+
+        checked = self.host.checked[-1]
+        self.assertEqual(checked["70"]["inputs"]["file"], "SDXL/a.safetensors")
+        self.assertEqual(checked["1"]["inputs"]["text"], "a.safetensors")
+
     async def test_a_graph_comfyui_rejects_is_refused_with_its_reason(self):
         self.host.errors = [
             {"node": "6", "input": "images", "type": "required_input_missing", "message": "Required input is missing: images"}

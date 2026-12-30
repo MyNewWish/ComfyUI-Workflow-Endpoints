@@ -28,6 +28,7 @@ DEFINITIONS = {
     "SaveMadeUpImage": definition(True, images=["IMAGE", {}], filename_prefix=["STRING", {}]),
     "SaveMadeUpVideo": definition(True, video=["VIDEO", {}]),
     "MadeUpPeek": definition(True, images=["IMAGE", {}]),
+    "MadeUpModel": definition(file=[["other.safetensors", "SDXL/a.safetensors"], {}]),
     "MadeUpPhoto": definition(image=[["a.png"], {"image_upload": True}]),
 }
 

@@ -2,7 +2,7 @@
 
 Install ComfyUI's official templates, then call them from any app or AI agent.
 
-> **Status: early development.** You can browse templates, and expose the ones whose models you already have. Downloading models and calling endpoints come next; see the [design](docs/design.md).
+> **Status: early development.** You can browse templates, download their models and expose them. Calling endpoints comes next; see the [design](docs/design.md).
 
 A ComfyUI custom node that will:
 

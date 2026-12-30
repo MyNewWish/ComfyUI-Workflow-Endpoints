@@ -88,6 +88,7 @@ Checked on 2026-12-29 against ComfyUI 0.47.0 with templates package 0.11.126, ex
 - Files download to a temporary name and are moved into place only after checks pass: size, safetensors header, and SHA-256 when Hugging Face provides one.
 - Free disk space is checked first. Interrupted downloads resume. One download runs at a time by default.
 - A file shared by several templates is downloaded once.
+- A model with the same name in a subfolder counts as installed. The page shows where it was found, and Expose uses that path.
 - The target folder must resolve inside a model folder ComfyUI knows about.
 - `HF_TOKEN` is read from the environment and never stored. It is sent only to Hugging Face, not to hosts it redirects to. Gated models link to their licence page.
 

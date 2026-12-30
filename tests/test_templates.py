@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from tests.fakes import RouteTestCase, model, node
 
 
@@ -35,7 +37,15 @@ class TemplatesTest(RouteTestCase):
                     "thumbnail": "/templates/tiny_image-1.webp",
                     "state": "ready",
                     "exposed": False,
-                    "models": [{"name": "tiny.safetensors", "directory": "checkpoints", "installed": True}],
+                    "models": [
+                        {
+                            "name": "tiny.safetensors",
+                            "directory": "checkpoints",
+                            "installed": True,
+                            "found_as": "tiny.safetensors",
+                            "problem": None,
+                        }
+                    ],
                 }
             ],
         )
@@ -96,15 +106,23 @@ class TemplatesTest(RouteTestCase):
         template = (await self.templates())[0]
         self.assertEqual(template["state"], "partly_installed")
         self.assertEqual(
-            template["models"],
-            [
-                {"name": "a.safetensors", "directory": "checkpoints", "installed": True},
-                {"name": "b.safetensors", "directory": "vae", "installed": False},
-            ],
+            [(m["directory"], m["name"], m["installed"]) for m in template["models"]],
+            [("checkpoints", "a.safetensors", True), ("vae", "b.safetensors", False)],
         )
 
         self.host.models.add(("vae", "b.safetensors"))
         self.assertEqual((await self.templates())[0]["state"], "ready")
+
+    async def test_a_model_kept_in_a_subfolder_is_installed(self):
+        self.host.add_template("tidy", node(1, models=[model("a.safetensors")]))
+        folder = self.host.model_folder("checkpoints") / "SDXL"
+        folder.mkdir()
+        (folder / "a.safetensors").touch()
+
+        template = (await self.templates())[0]
+
+        self.assertEqual(template["state"], "ready")
+        self.assertEqual(Path(template["models"][0]["found_as"]), Path("SDXL/a.safetensors"))
 
     async def test_a_model_used_twice_is_listed_once(self):
         self.host.add_template("same_twice", node(1, models=[model("a.safetensors")]), node(2, models=[model("a.safetensors")]))

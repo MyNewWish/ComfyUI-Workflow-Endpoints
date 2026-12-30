@@ -15,6 +15,11 @@
     </nav>
   </header>
   <main>
+    <section id="downloads" aria-label="Downloads" hidden>
+      <p id="downloads-summary"></p>
+      <progress id="downloads-progress" aria-label="Overall progress" value="0"></progress>
+      <ul id="downloads-files"></ul>
+    </section>
     <section id="templates-tab">
       <form id="filters" role="search">
         <label>Search <input id="search" type="search" placeholder="Template name" autocomplete="off"></label>
@@ -66,6 +71,14 @@
         <details class="models"><summary></summary><ul></ul></details>
         <div class="actions"></div>
       </div>
+    </li>
+  </template>
+  <template id="download">
+    <li>
+      <span class="name"></span>
+      <progress max="1" value="0"></progress>
+      <span class="status"></span>
+      <button type="button">Cancel</button>
     </li>
   </template>
   <template id="endpoint">

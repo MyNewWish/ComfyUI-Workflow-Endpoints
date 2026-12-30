@@ -61,9 +61,28 @@ class ComfyHost:
         """Where ComfyUI serves a file of the templates package, or None."""
         return f"/templates/{filename}" if filename in self._library_assets else None
 
-    def has_model(self, directory, name):
-        """Whether ComfyUI finds this model, including in extra model paths."""
-        return folder_paths.get_full_path(directory, name) is not None
+    def find_model(self, directory, name):
+        """The name ComfyUI lists this model under, or None.
+
+        It can be in any of ComfyUI's folders for the directory, or in a subfolder.
+        """
+        if self.model_folder(directory) is None:
+            return None
+        listed = folder_paths.get_filename_list(directory)
+        exact = (m for m in listed if Path(m) == Path(name))
+        elsewhere = (m for m in listed if Path(m).name == Path(name).name)
+        return next(exact, None) or next(elsewhere, None)
+
+    def model_folder(self, directory):
+        """Where new models of this kind go, or None if ComfyUI doesn't know the kind."""
+        if directory == "custom_nodes" or folder_paths.map_legacy(directory) not in folder_paths.folder_names_and_paths:
+            return None
+        folders = [Path(folder) for folder in folder_paths.get_folder_paths(directory)]
+        if not folders:
+            return None
+        # ComfyUI still lists some old folder names first, such as unet.
+        current = folders[0].with_name(folder_paths.map_legacy(directory))
+        return current if current in folders else folders[0]
 
     def _read_json(self, filename):
         with open(self._library_assets[filename], encoding="utf-8") as file:

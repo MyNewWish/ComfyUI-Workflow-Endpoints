@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 
+from .downloads import download_problem, is_safe_name
 from .errors import Refused
 
 log = logging.getLogger("workflow_endpoints")
@@ -49,6 +50,17 @@ class LibraryTemplates:
         self.get(name)
         return self._host.library_workflow(name)
 
+    def missing_models(self, name):
+        """The models to download for a template, as {directory, name, url}."""
+        missing = [m for m in self.get(name)["models"] if not m["installed"]]
+        problems = [f"{m['directory']}/{m['name']}: {m['problem']}" for m in missing if m["problem"]]
+        if problems:
+            raise Refused(409, "not_downloadable", " ".join(problems))
+        urls = self._required_models(name)
+        return [
+            {"directory": m["directory"], "name": m["name"], "url": urls[m["directory"], m["name"]]} for m in missing
+        ]
+
     def version(self, name):
         """Changes only when the template's content does."""
         content = json.dumps(self._host.library_workflow(name), sort_keys=True)
@@ -56,10 +68,7 @@ class LibraryTemplates:
 
     def _describe(self, entry, category):
         name = entry["name"]
-        models = [
-            {"name": filename, "directory": directory, "installed": self._host.has_model(directory, filename)}
-            for directory, filename in self._required_models(name)
-        ]
+        models = [self._model(*key, url) for key, url in self._required_models(name).items()]
         return {
             "name": name,
             "source": "library",
@@ -70,6 +79,16 @@ class LibraryTemplates:
             "thumbnail": self._thumbnail(entry),
             "state": _state(models),
             "models": models,
+        }
+
+    def _model(self, directory, name, url):
+        found_as = self._host.find_model(directory, name) if is_safe_name(name) else None
+        return {
+            "name": name,
+            "directory": directory,
+            "installed": found_as is not None,
+            "found_as": found_as,
+            "problem": None if found_as else download_problem(self._host, directory, name, url),
         }
 
     def _required_models(self, name):
@@ -91,13 +110,13 @@ def _state(models):
 
 
 def _models_that_run(workflow):
-    """The (directory, filename) of each model the workflow loads when it runs."""
+    """The link of each model the workflow loads when it runs, by (directory, filename)."""
     subgraphs = {s["id"]: s for s in workflow.get("definitions", {}).get("subgraphs", [])}
     found = {}
     for node in _active_nodes(workflow["nodes"], subgraphs):
         for model in node.get("properties", {}).get("models") or []:
-            found[model["directory"], model["name"]] = None
-    return list(found)
+            found.setdefault((model["directory"], model["name"]), model.get("url"))
+    return found
 
 
 def _active_nodes(nodes, subgraphs):

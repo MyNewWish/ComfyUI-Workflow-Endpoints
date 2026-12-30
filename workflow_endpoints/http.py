@@ -7,19 +7,21 @@ from pathlib import Path
 from aiohttp import web
 
 from .catalog import LibraryTemplates, search
+from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
-from .requests import EndpointRequest, SuggestionRequest, read
+from .requests import DownloadRequest, EndpointRequest, ModelRequest, SuggestionRequest, read
 from .store import Store
 
 PREFIX = "/workflow-endpoints"
 PAGE = Path(__file__).parent.parent / "web" / "page"
-PAGE_ASSETS = {"page.css", "page.js", "api.js", "converter.js", "expose.js"}
+PAGE_ASSETS = {"page.css", "page.js", "api.js", "converter.js", "downloads.js", "expose.js", "format.js"}
 
 
-def add_routes(routes, host):
+def add_routes(routes, host, hugging_face=HUGGING_FACE):
     library = LibraryTemplates(host)
     endpoints = Endpoints(host, library, Store(host.data_directory()))
+    downloads = Downloads(host, hugging_face)
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)
@@ -59,6 +61,24 @@ def add_routes(routes, host):
     @_reports_refusals
     async def template_workflow(request):
         return web.json_response(await asyncio.to_thread(library.workflow, request.match_info["name"]))
+
+    @routes.get(PREFIX + "/admin/downloads")
+    async def list_downloads(request):
+        return web.json_response({"downloads": downloads.list()})
+
+    @routes.post(PREFIX + "/admin/downloads")
+    @_reports_refusals
+    async def download_models(request):
+        body = await read(request, DownloadRequest)
+        downloads.add(await asyncio.to_thread(library.missing_models, body["template"]))
+        return web.json_response({"downloads": downloads.list()}, status=202)
+
+    @routes.post(PREFIX + "/admin/downloads/cancel")
+    @_reports_refusals
+    async def cancel_download(request):
+        body = await read(request, ModelRequest)
+        downloads.cancel(body["directory"], body["name"])
+        return web.json_response({"downloads": downloads.list()})
 
     @routes.post(PREFIX + "/admin/suggestions")
     @_reports_refusals

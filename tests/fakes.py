@@ -7,6 +7,7 @@ all the time.
 import copy
 import shutil
 import tempfile
+from pathlib import Path
 
 from aiohttp import web
 from aiohttp.test_utils import AioHTTPTestCase
@@ -18,6 +19,8 @@ from workflow_endpoints.http import add_routes
 class RouteTestCase(AioHTTPTestCase):
     """Calls the node's HTTP routes, with self.host standing in for ComfyUI."""
 
+    hugging_face = "http://127.0.0.1:9"  # nothing answers here
+
     async def get_application(self):
         if not hasattr(self, "host"):
             self.host = FakeHost()
@@ -27,7 +30,7 @@ class RouteTestCase(AioHTTPTestCase):
     def start_node(self):
         """The node as it is right after ComfyUI starts, with whatever the host has stored."""
         routes = web.RouteTableDef()
-        add_routes(routes, self.host)
+        add_routes(routes, self.host, self.hugging_face)
         app = web.Application()
         app.add_routes(routes)
         return app
@@ -52,9 +55,10 @@ class FakeHost:
         self.categories = []
         self.workflows = {}
         self.assets = set()
-        self.models = set()
+        self.models = set()  # (directory, name) of installed models that have no file
         self.library_missing = False
-        self.errors = []
+        self.errors = []  # what ComfyUI objects to in any graph
+        self.checked = []  # graphs that were validated
         self.directory = tempfile.mkdtemp()
 
     def add_template(self, name, *nodes, category="Image", subgraphs=(), **fields):
@@ -79,6 +83,7 @@ class FakeHost:
         return {name: DEFINITIONS[name] for name in class_types if name in DEFINITIONS}
 
     async def validate(self, graph):
+        self.checked.append(graph)
         return copy.deepcopy(self.errors)
 
     def library_index(self):
@@ -94,5 +99,19 @@ class FakeHost:
     def library_asset_url(self, filename):
         return f"/templates/{filename}" if filename in self.assets else None
 
-    def has_model(self, directory, name):
-        return (directory, name) in self.models
+    def find_model(self, directory, name):
+        if (directory, name) in self.models:
+            return name
+        folder = self.model_folder(directory)
+        if not folder:
+            return None
+        if (folder / name).is_file():
+            return name
+        return next((str(f.relative_to(folder)) for f in folder.rglob("*") if f.name == Path(name).name), None)
+
+    def model_folder(self, directory):
+        if directory not in ("checkpoints", "vae"):
+            return None
+        folder = Path(self.directory) / "models" / directory
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder

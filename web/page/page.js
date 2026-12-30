@@ -1,5 +1,7 @@
 import { request } from "./api.js";
+import { download, watchDownloads } from "./downloads.js";
 import { expose } from "./expose.js";
+import { formatSize } from "./format.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -53,7 +55,7 @@ function card(template) {
   set("h2", template.title);
   item.querySelector("h2").title = template.name;
   set(".category", template.category);
-  set(".size", formatSize(template.size_bytes));
+  set(".size", totalSize(template.size_bytes));
   set(".description", template.description);
   set(".state", STATES[template.state]);
   item.querySelector(".state").dataset.state = template.state;
@@ -76,16 +78,39 @@ function actions(template) {
     link.textContent = "Exposed";
     return [link];
   }
-  if (template.state !== "ready") return [];
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Expose";
-  button.addEventListener("click", () =>
-    expose(template, () => {
-      location.hash = "exposed";
+  if (template.state === "ready") {
+    return [
+      button("Expose", () =>
+        expose(template, () => {
+          location.hash = "exposed";
+        }),
+      ),
+    ];
+  }
+  if (template.models.some((model) => model.problem)) {
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "Some models can't be downloaded here. Open the model list to see why.";
+    return [note];
+  }
+  return [
+    button("Download models", async () => {
+      try {
+        await download(template);
+        showMessage("");
+      } catch (error) {
+        showMessage(`The download could not start. ${error.message}`);
+      }
     }),
-  );
-  return [button];
+  ];
+}
+
+function button(text, action) {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = text;
+  element.addEventListener("click", action);
+  return element;
 }
 
 async function loadEndpoints() {
@@ -132,17 +157,17 @@ function showModels(details, models) {
   details.querySelector("ul").append(
     ...models.map((model) => {
       const item = document.createElement("li");
-      item.textContent = `${model.installed ? "Installed" : "Missing"}: ${model.directory}/${model.name}`;
+      const moved = model.installed && model.found_as !== model.name ? ` (found as ${model.found_as})` : "";
+      const problem = model.problem ? `. ${model.problem}` : "";
+      item.textContent = `${model.installed ? "Installed" : "Missing"}: ${model.directory}/${model.name}${moved}${problem}`;
       return item;
     }),
   );
 }
 
-function formatSize(bytes) {
+function totalSize(bytes) {
   if (bytes === null) return "Size unknown";
-  if (bytes === 0) return "No models needed";
-  const gb = bytes / 1e9;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  return bytes ? formatSize(bytes) : "No models needed";
 }
 
 let typing;
@@ -157,3 +182,4 @@ $("filters").addEventListener("submit", (event) => {
 });
 window.addEventListener("hashchange", showTab);
 showTab();
+watchDownloads(loadTemplates);
