@@ -73,6 +73,7 @@ class FitTest(RouteTestCase):
                 "level": "slow",
                 "reason": "The largest model is bigger than 85% of your GPU's memory, so ComfyUI moves parts of it to and from RAM.",
                 "largest": {"name": "huge.safetensors", "bytes": 20 * GB},
+                "total_bytes": 21 * GB,
                 "fits_up_to": int(13.6 * GB),
                 "slow_up_to": int(54.4 * GB),
                 "machine": self.host.hardware,
@@ -80,6 +81,11 @@ class FitTest(RouteTestCase):
                 "run_seconds": None,
             },
         )
+
+    async def test_the_total_is_only_given_when_every_size_is_known(self):
+        self.add("odd", huge=20, odd=None)
+
+        self.assertIsNone((await self.fit("odd"))["total_bytes"])
 
     async def test_a_template_without_models_fits(self):
         self.host.add_template("math")

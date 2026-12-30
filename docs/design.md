@@ -108,6 +108,7 @@ On a 16 GB card with 64 GB of RAM, that is about 13.6 GB and 54 GB.
 - Known rules live in one JSON file, for exceptions such as a GPU that lacks support for a format. They come before the estimate. The file starts empty.
 - Sizes come from the installed file, or from Hugging Face, which is asked again only while a size is unknown. If a size is unknown, the template is allowed with a warning.
 - Without a GPU, templates are slow, or blocked above 60% of RAM. On Apple computers the GPU shares all RAM.
+- The download size shown is the sum of the real file sizes when all are known. The size in the template index can be wrong.
 - A successful test run of the same template version replaces the estimate with "works here" and the measured time.
 
 ## 7. Exposing
@@ -278,6 +279,22 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 - Every route needs the key unless it is listed as open: the page, its scripts and styles, and the sign-in route.
 - An uploaded file's type and extension come from its content, never from the name or type the caller gives. ComfyUI's own `--max-upload-size` is the limit.
 - Uploaded files are checked for type and size, and stored under generated names.
+
+### Measured end to end
+
+`real_checks/check_templates.py` on 2026-12-29, with an RTX 4080 SUPER (16 GB) and 64 GB of RAM. Every suggested mapping was right without a correction. Times are for a first run, including loading the models.
+
+| Template | Level | Largest model | Run time | Request |
+|---|---|---|---|---|
+| `image_z_image_turbo` | fits | 12.3 GB | 10 s | 768 x 768 |
+| `image_flux2_klein_image_edit_4b_base` | fits | 8.0 GB | 33 s | 1 image |
+| `video_minimax_h3_i2v` | slow | 21.0 GB | 59-95 s | 2 seconds, 1 image |
+| `audio_ace_step_1_5_checkpoint` | fits | 10.0 GB | 8 s | 20 seconds |
+| `3d_hunyuan3d-v2.1` | fits | 7.4 GB | 45 s | 1 image |
+
+- The levels match what happened, so the thresholds stay as they are. Nothing above the slow limit was tried.
+- The video template rounds to a length its model accepts: 2 seconds became 2.33.
+- The 3D template also builds a shadow or background in the picture, as a floor.
 
 ## 14. Build order
 

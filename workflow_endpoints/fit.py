@@ -81,6 +81,7 @@ class Fit:
         largest = max(known, key=known.get, default=None)
         fit = {
             "largest": {"name": largest[1], "bytes": known[largest]} if largest else None,
+            "total_bytes": sum(known.values()) if len(known) == len(found) else None,
             "fits_up_to": int(machine["vram_bytes"] * _FITS) if machine else None,
             "slow_up_to": int(machine["vram_bytes"] + machine["ram_bytes"] * _SLOW) if machine else None,
             "machine": machine,

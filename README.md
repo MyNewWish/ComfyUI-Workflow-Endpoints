@@ -23,6 +23,13 @@ git clone https://github.com/MyNewWish/ComfyUI-Workflow-Endpoints.git
 
 Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/workflow-endpoints/` on ComfyUI's address.
 
+## Expose your first template
+
+1. Under **Templates**, find one. *Z-Image-Turbo: Text to Image* is a good start on a 16 GB card.
+2. Click **Download models** if some are missing, and wait until the card says **Ready**. Files go straight into ComfyUI's model folders, and are not also kept in the Hugging Face cache.
+3. Click **Expose**. The page suggests what callers can set and which result they get. Check it, then confirm.
+4. Click **Test** to try it on the page, or [call it](#call-an-endpoint) from your own program.
+
 ## Will it run on your GPU?
 
 Each template shows a level, based on its largest model file:
@@ -42,7 +49,7 @@ Accept the model's licence on Hugging Face, create an access token there, and se
 
 ## Call an endpoint
 
-Expose a template on the page, then send its parameters. Any you leave out use the template's own values, except `seed`, which is random.
+Send the parameters of an exposed template. Any you leave out use the template's own values, except `seed`, which is random.
 
 ```
 curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_z_image_turbo/jobs?wait=60" \
@@ -114,10 +121,16 @@ python -m unittest
 
 The tests don't need ComfyUI running, a GPU, models or any extra package.
 
-A slower check converts every installed template in a real ComfyUI and Chrome. It runs on a separate port with temporary folders, and generates nothing:
+Two slower checks use a real ComfyUI and Chrome. They run on a separate port with temporary folders, and install no packages. The first converts every installed template, and generates nothing:
 
 ```
 python real_checks/check_conversion.py PATH_TO_COMFYUI
+```
+
+The second takes five templates from download to a result: an image, an edit, a video, music and a 3D model. It needs a GPU, takes a few minutes, and downloads the models you don't have, up to about 100 GB, into that ComfyUI. Add `--save FOLDER` to keep the results:
+
+```
+python real_checks/check_templates.py PATH_TO_COMFYUI
 ```
 
 ## Licence

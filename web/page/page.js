@@ -61,7 +61,7 @@ function card(template) {
   set("h2", template.title);
   item.querySelector("h2").title = template.name;
   set(".category", template.category);
-  set(".size", totalSize(template.size_bytes));
+  set(".size", totalSize(template.fit.total_bytes ?? template.size_bytes));
   set(".description", template.description);
   set(".state", STATES[template.state]);
   item.querySelector(".state").dataset.state = template.state;
