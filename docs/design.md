@@ -106,7 +106,7 @@ On a 16 GB card with 64 GB of RAM, that is about 13.6 GB and 54 GB.
 
 - These numbers are estimates to tune with real runs. They ignore resolution and video length, which also use VRAM.
 - Known rules live in one JSON file, for exceptions such as a GPU that lacks support for a format. They come before the estimate. The file starts empty.
-- Sizes come from the installed file, or from Hugging Face, which is asked once per file. If a size is unknown, the template is allowed with a warning.
+- Sizes come from the installed file, or from Hugging Face, which is asked again only while a size is unknown. If a size is unknown, the template is allowed with a warning.
 - Without a GPU, templates are slow, or blocked above 60% of RAM. On Apple computers the GPU shares all RAM.
 - A successful test run of the same template version replaces the estimate with "works here" and the measured time.
 

@@ -18,7 +18,7 @@ const STATES = {
 
 let latest = 0;
 
-async function loadTemplates(keepMessage = false) {
+async function loadTemplates({ keepMessage = false } = {}) {
   const mine = ++latest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
@@ -27,7 +27,7 @@ async function loadTemplates(keepMessage = false) {
     const body = await request(`templates?${query}`);
     if (mine !== latest) return; // a newer search has started
     showCategories(body.categories);
-    showTemplates(body.templates, keepMessage === true);
+    showTemplates(body.templates, keepMessage);
   } catch (error) {
     if (mine !== latest) return;
     $("templates").replaceChildren();
@@ -88,9 +88,8 @@ function actions(template) {
     found.push(link);
   }
   const isReady = template.state === "ready";
-  if (isReady && template.exposed) return found;
   if (fit.level === "blocked" && !fit.overridden) return [...found, button("Use anyway", () => allow(template, true))];
-  if (isReady) {
+  if (isReady && !template.exposed) {
     found.push(
       button("Expose", () =>
         expose(template, () => {
@@ -98,12 +97,12 @@ function actions(template) {
         }),
       ),
     );
-  } else if (template.models.some((model) => model.problem)) {
+  } else if (!isReady && template.models.some((model) => model.problem)) {
     const note = document.createElement("p");
     note.className = "hint";
     note.textContent = "Some models can't be downloaded here. Open the model list to see why.";
     found.push(note);
-  } else {
+  } else if (!isReady) {
     found.push(button("Download models", () => startDownload(template)));
   }
   if (fit.level === "blocked") found.push(button("Block again", () => allow(template, false)));
@@ -116,7 +115,7 @@ async function startDownload(template) {
     showMessage("");
   } catch (error) {
     showMessage(`The download could not start. ${error.message}`);
-    loadTemplates(true); // the reason may be a size that wasn't known yet
+    loadTemplates({ keepMessage: true }); // the reason may be a size that wasn't known yet
   }
 }
 
@@ -133,7 +132,7 @@ async function allow(template, allowed) {
 async function lookUpSizes() {
   try {
     const { found } = await request("sizes", undefined, "POST");
-    if (found && !$("templates-tab").hidden) loadTemplates(true);
+    if (found && !$("templates-tab").hidden) loadTemplates({ keepMessage: true });
   } catch {
     // The sizes stay unknown, which the cards show.
   }
@@ -175,15 +174,15 @@ function totalSize(bytes) {
 let typing;
 $("search").addEventListener("input", () => {
   clearTimeout(typing);
-  typing = setTimeout(loadTemplates, 200);
+  typing = setTimeout(() => loadTemplates(), 200);
 });
-$("category").addEventListener("change", loadTemplates);
+$("category").addEventListener("change", () => loadTemplates());
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   loadTemplates();
 });
 window.addEventListener("hashchange", showTab);
 showTab();
-watchDownloads(loadTemplates);
+watchDownloads(() => loadTemplates());
 lookUpSizes();
 showAccess();

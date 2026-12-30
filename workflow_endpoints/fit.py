@@ -43,7 +43,7 @@ class Fit:
             t["name"]: self._describe(t, machine, sizes, t["name"] in allowed, runs.get(t["name"])) for t in templates
         }
 
-    async def look_up_sizes(self, templates):
+    async def learn_sizes(self, templates):
         """Ask Hugging Face for the sizes of missing models that aren't known yet. Returns how many it found."""
         async with self._looking_up:
             known = await asyncio.to_thread(self._store.sizes)
@@ -61,7 +61,7 @@ class Fit:
 
     async def check(self, template):
         """Refuses a template that is too large for the machine, unless the user has allowed it."""
-        await self.look_up_sizes([template])
+        await self.learn_sizes([template])
         fit = (await asyncio.to_thread(self.describe, [template]))[template["name"]]
         if fit["level"] == "blocked" and not fit["overridden"]:
             advice = "If you think it will work, allow it on the Templates tab."
@@ -76,11 +76,11 @@ class Fit:
 
     def _describe(self, template, machine, sizes, overridden, run):
         links = self._library.model_links(template["name"])
-        found = {m["name"]: self._size(m, links, sizes) for m in template["models"]}
-        known = {name: size for name, size in found.items() if size}
+        found = {(m["directory"], m["name"]): self._size(m, links, sizes) for m in template["models"]}
+        known = {key: size for key, size in found.items() if size}
         largest = max(known, key=known.get, default=None)
         fit = {
-            "largest": {"name": largest, "bytes": known[largest]} if largest else None,
+            "largest": {"name": largest[1], "bytes": known[largest]} if largest else None,
             "fits_up_to": int(machine["vram_bytes"] * _FITS) if machine else None,
             "slow_up_to": int(machine["vram_bytes"] + machine["ram_bytes"] * _SLOW) if machine else None,
             "machine": machine,
@@ -89,7 +89,7 @@ class Fit:
         }
         if run and run["template_version"] == self._library.version(template["name"]):
             return {**fit, "level": "works", "reason": "It has run on this computer.", "run_seconds": run["run_seconds"]}
-        level, reason = _rule(template, machine) or _estimate(fit, [name for name in found if name not in known])
+        level, reason = _rule(template, machine) or _estimate(fit, [name for directory, name in found if (directory, name) not in known])
         return {**fit, "level": level, "reason": reason}
 
     def _size(self, model, links, sizes):

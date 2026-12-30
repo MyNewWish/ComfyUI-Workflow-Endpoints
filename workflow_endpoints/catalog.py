@@ -44,7 +44,7 @@ class LibraryTemplates:
                 "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
             ) from error
 
-    def has(self, names):
+    def usable_among(self, names):
         """Which of these names are templates that can be used."""
         usable = {entry["name"] for group in self._index() for entry in group["templates"] if _is_eligible(entry)}
         return usable & set(names)

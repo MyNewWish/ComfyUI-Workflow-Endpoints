@@ -39,14 +39,14 @@ def describe_api(endpoints, address, needs_key):
     for endpoint in endpoints:
         name = names[endpoint["name"]]
         schemas[f"Run_{name}"] = _request_schema(endpoint)
-        operation = _run_operation(f"run_{name}", f"Run {endpoint['name']}", endpoint, f"Run_{name}", needs_key)
+        operation = _run_operation(f"run_{name}", f"Run {endpoint['name']}", endpoint, f"Run_{name}")
         runs[f"/templates/{endpoint['name']}/jobs"] = {"post": operation}
     for endpoint in endpoints:
         if endpoint["default"]:
             task = endpoint["task"]
             summary = f"Run the default for {task}, now {endpoint['name']}"
             schema = f"Run_{names[endpoint['name']]}"
-            operation = _run_operation(f"run_task_{task.replace('-', '_')}", summary, endpoint, schema, needs_key)
+            operation = _run_operation(f"run_task_{task.replace('-', '_')}", summary, endpoint, schema)
             runs[f"/tasks/{task}/jobs"] = {"post": operation}
     spec = {
         "openapi": "3.1.0",
@@ -55,8 +55,11 @@ def describe_api(endpoints, address, needs_key):
             "version": "1",
             "description": "Runs the workflows that are exposed in this ComfyUI. It changes when they do.",
         },
-        "servers": [{"url": address}],
-        "paths": {**_fixed_paths(needs_key), **runs},
+        "servers": [
+            {"url": address},
+            {"url": "../v1", "description": "Relative to this document, for use behind a proxy."},
+        ],
+        "paths": {**_fixed_paths(), **runs},
         "components": {
             "schemas": {**_SCHEMAS, **schemas},
             "responses": {name: _json(text, "Error") for name, text in _ERRORS.items()},
@@ -68,12 +71,15 @@ def describe_api(endpoints, address, needs_key):
             "header": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
         }
         spec["security"] = [{"bearer": []}, {"header": []}]
+        for path in spec["paths"].values():
+            for method in path.keys() - {"parameters"}:
+                path[method]["responses"].update(_errors([401]))
     return spec
 
 
-def _fixed_paths(needs_key):
+def _fixed_paths():
     def operation(name, summary, answers, *errors, **more):
-        return {"operationId": name, "summary": summary, **more, "responses": {**answers, **_errors(errors, needs_key)}}
+        return {"operationId": name, "summary": summary, **more, "responses": {**answers, **_errors(errors)}}
 
     def path_parameter(name, kind="string"):
         return {"name": name, "in": "path", "required": True, "schema": {"type": kind}}
@@ -114,14 +120,14 @@ def _fixed_paths(needs_key):
             "get": operation(
                 "download_output",
                 "Download a result",
-                {"200": {"description": "The file.", "content": {"application/octet-stream": {}}}},
+                {"200": {"description": "The file.", "content": {"*/*": {}}}},
                 404,
             ),
         },
     }
 
 
-def _run_operation(name, summary, endpoint, schema, needs_key):
+def _run_operation(name, summary, endpoint, schema):
     return {
         "operationId": name,
         "summary": summary,
@@ -134,7 +140,7 @@ def _run_operation(name, summary, endpoint, schema, needs_key):
         "responses": {
             "200": _json("The job has ended.", "Job"),
             "202": _json("The job is waiting or running. Ask again at /jobs/{id}.", "Job"),
-            **_errors((400, 404, 409, 413, 422), needs_key),
+            **_errors((400, 404, 409, 413, 422)),
         },
     }
 
@@ -209,8 +215,7 @@ def _json(description, name):
     return _content(description, _reference(name))
 
 
-def _errors(statuses, needs_key):
-    statuses = sorted({*statuses, 401}) if needs_key else statuses
+def _errors(statuses):
     return {str(status): {"$ref": f"#/components/responses/{_STATUS[status]}"} for status in statuses}
 
 

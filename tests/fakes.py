@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from aiohttp import web
-from aiohttp.test_utils import AioHTTPTestCase
+from aiohttp.test_utils import AioHTTPTestCase, TestClient, TestServer
 
 from tests.graphs import DEFINITIONS
 from workflow_endpoints.http import add_routes
@@ -39,6 +39,13 @@ class RouteTestCase(AioHTTPTestCase):
         app.add_routes(copies)
         app.add_routes(routes)
         return app
+
+    async def restarted(self):
+        """A client of the node after a restart of ComfyUI."""
+        client = TestClient(TestServer(self.start_node()))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        return client
 
 
 def model(name, directory="checkpoints"):

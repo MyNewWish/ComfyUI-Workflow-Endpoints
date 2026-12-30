@@ -13,69 +13,137 @@ def carry_over(old_graph, old_mapping, graph, definitions):
     A node still matches if it has the same ID and type. What doesn't match is
     replaced by a suggestion, or left out.
     """
-    suggested = {p["kind"]: p for p in suggest(graph, definitions)["parameters"]}
-    mapping = {"task": old_mapping["task"], "parameters": [], "outputs": []}
-    review = []
+    move = _Move(old_graph, old_mapping, graph, definitions)
+    mapping = {"task": old_mapping["task"], "parameters": move.parameters(), "outputs": move.outputs()}
+    return mapping, move.review + find_problems(graph, definitions, mapping)
 
-    def flag(param, message):
-        review.append({"param": param, "message": message})
 
-    def matches(node_id):
-        return node_id in graph and node_id in old_graph and graph[node_id]["class_type"] == old_graph[node_id]["class_type"]
+class _Move:
+    def __init__(self, old_graph, old_mapping, graph, definitions):
+        self._old_graph = old_graph
+        self._old_mapping = old_mapping
+        self._graph = graph
+        self._before = suggest(old_graph, definitions)
+        self._now = suggest(graph, definitions)
+        self._used = {_place(t) for p in old_mapping["parameters"] for t in p["targets"] if self._is_settable(t)}
+        self.review = []
 
-    def still_settable(target):
-        inputs = graph[target["node"]]["inputs"] if matches(target["node"]) else {}
+    def parameters(self):
+        moved = [self._parameter(p) for p in self._old_mapping["parameters"]]
+        return [p for p in moved if p] + self._additions()
+
+    def outputs(self):
+        old = self._old_mapping["outputs"]
+        kept = [n for n in old if self._matches(n)]
+        if not kept:
+            self._flag("outputs", "The nodes that produced results are gone. Check the new choice.")
+            return self._now["outputs"]
+        if len(kept) < len(old):
+            self._flag("outputs", "Some nodes that produced results are gone.")
+        return kept
+
+    def _flag(self, param, message):
+        self.review.append({"param": param, "message": message})
+
+    def _matches(self, node_id):
+        old, new = self._old_graph.get(node_id), self._graph.get(node_id)
+        return bool(old and new) and old["class_type"] == new["class_type"]
+
+    def _is_settable(self, target):
+        inputs = self._graph[target["node"]]["inputs"] if self._matches(target["node"]) else {}
         return target["input"] in inputs and not is_link(inputs[target["input"]])
 
-    kept = [(p, [t for t in p["targets"] if still_settable(t)]) for p in old_mapping["parameters"]]
-    used = {(t["node"], t["input"]) for _, targets in kept for t in targets}
-    for old, targets in kept:
-        parameter = {**copy.deepcopy(old), "targets": copy.deepcopy(targets)}
-        name = parameter["name"]
-        if targets:
-            for target in old["targets"]:
-                if target not in targets:
-                    flag(name, f"It no longer writes to {target['input']} of node {target['node']}, which is gone.")
-            for node_id in dict.fromkeys(t["node"] for t in targets):
-                if title(graph[node_id]) != title(old_graph[node_id]):
-                    flag(name, f"Node {node_id} is now called {title(graph[node_id])}. Check that it still fits.")
-        else:
-            found = suggested.get(old["kind"], {"targets": []})["targets"] if old["kind"] else []
-            parameter["targets"] = [t for t in found if (t["node"], t["input"]) not in used]
-            if not parameter["targets"]:
-                flag(name, "Its node is gone, so callers can no longer set it.")
-                continue
-            used |= {(t["node"], t["input"]) for t in parameter["targets"]}
-            places = " and ".join(_place(graph, t) for t in parameter["targets"])
-            flag(name, f"Its node is gone. It now writes to {places}.")
-        if not is_reference(parameter) and old["targets"][0]["node"] in old_graph:
-            before, after = default_for(old_graph, old["targets"][0]), default_for(graph, parameter["targets"][0])
-            if old["default"] == before != after:
-                parameter["default"] = after
-                flag(name, f"The template's own value changed from {_short(before)} to {_short(after)}, and so did the default.")
+    def _parameter(self, old):
+        """The parameter in the new graph, or None if nothing is left for it to set."""
+        parameter, name = copy.deepcopy(old), old["name"]
+        parameter["targets"] = [self._converted(name, t) for t in parameter["targets"] if self._is_settable(t)]
+        if parameter["targets"]:
+            self._flag_changed_nodes(old)
+        elif not self._replace_targets(parameter, old):
+            return None
         if is_reference(parameter):
             parameter["minimum"] = min(parameter.get("minimum") or 0, len(parameter["targets"]))
-        mapping["parameters"].append(parameter)
+        else:
+            self._follow_default(parameter, old)
+        return parameter
 
-    before = {p["kind"] for p in suggest(old_graph, definitions)["parameters"] + old_mapping["parameters"]}
-    taken = {p["name"] for p in mapping["parameters"]}
-    for kind, parameter in suggested.items():
-        targets = [t for t in parameter["targets"] if (t["node"], t["input"]) not in used]
-        if kind not in before and targets and kind not in taken:
-            mapping["parameters"].append({**parameter, "targets": targets})
-            flag(kind, "This is new in the template.")
+    def _flag_changed_nodes(self, old):
+        for target in old["targets"]:
+            if not self._is_settable(target):
+                self._flag(old["name"], f"It no longer writes to {target['input']} of node {target['node']}, {self._why(target)}.")
+        for node_id in dict.fromkeys(t["node"] for t in old["targets"] if self._is_settable(t)):
+            if title(self._graph[node_id]) != title(self._old_graph[node_id]):
+                self._flag(old["name"], f"Node {node_id} is now called {title(self._graph[node_id])}. Check that it still fits.")
 
-    mapping["outputs"] = [n for n in old_mapping["outputs"] if matches(n)]
-    if not mapping["outputs"]:
-        mapping["outputs"] = suggest(graph, definitions)["outputs"]
-        flag("outputs", "The nodes that produced results are gone. Check the new choice.")
-    elif len(mapping["outputs"]) < len(old_mapping["outputs"]):
-        flag("outputs", "Some nodes that produced results are gone.")
-    return mapping, review + find_problems(graph, definitions, mapping)
+    def _why(self, target):
+        return "which is now set by another node" if self._matches(target["node"]) else "which is gone"
+
+    def _replace_targets(self, parameter, old):
+        """Use the suggested inputs instead. Returns whether there are any."""
+        same_kind = [p for p in self._now["parameters"] if p["kind"] == old["kind"]]
+        parameter["targets"] = [t for p in same_kind for t in p["targets"] if _place(t) not in self._used]
+        self._used |= {_place(t) for t in parameter["targets"]}
+        is_connected = any(self._matches(t["node"]) for t in old["targets"])
+        reason = "Its input is now set by another node" if is_connected else "Its node is gone"
+        if parameter["targets"]:
+            self._flag(old["name"], f"{reason}. It now writes to {self._describe(parameter['targets'])}.")
+        else:
+            self._flag(old["name"], f"{reason}, so callers can no longer set it.")
+        return bool(parameter["targets"])
+
+    def _converted(self, name, target):
+        """The target with the new template's frame rate, unless the user chose another one."""
+        before, now = _conversion(self._before, target), _conversion(self._now, target)
+        if not before or not now or before == now:
+            return target
+        is_own = target.get("convert") != before
+        if before.get("fps") != now.get("fps"):
+            message = f"The template now makes {now['fps']:g} frames a second instead of {before['fps']:g}."
+            self._flag(name, f"{message} Yours is still {target['convert']['fps']:g}." if is_own else message)
+        return target if is_own else {**target, "convert": now}
+
+    def _follow_default(self, parameter, old):
+        """A default that was the template's own value stays the template's own value."""
+        if old["targets"][0]["node"] not in self._old_graph:
+            return
+        before = default_for(self._old_graph, old["targets"][0])
+        after = default_for(self._graph, parameter["targets"][0])
+        if old["default"] == before != after:
+            parameter["default"] = after
+            message = f"The template's own value changed from {_short(before)} to {_short(after)}, and so did the default."
+            self._flag(parameter["name"], message)
+
+    def _additions(self):
+        """What can be set in the new graph but not in the old one. Only new kinds are added; more inputs are flagged."""
+        known = {_place(t) for p in self._before["parameters"] for t in p["targets"]} | self._used
+        names = {p["kind"]: p["name"] for p in self._old_mapping["parameters"] if p["kind"]}
+        old_kinds = {p["kind"] for p in self._before["parameters"]}
+        taken = {p["name"] for p in self._old_mapping["parameters"]}
+        added = []
+        for parameter in self._now["parameters"]:
+            kind, targets = parameter["kind"], [t for t in parameter["targets"] if _place(t) not in known]
+            if not targets:
+                continue
+            if kind in names:
+                places = self._describe(targets)
+                self._flag(names[kind], f"The template can also use it for {places}. Add that if callers should set it.")
+            elif kind not in old_kinds and kind not in taken:
+                added.append({**parameter, "targets": targets})
+                self._flag(kind, "This is new in the template.")
+        return added
+
+    def _describe(self, targets):
+        return " and ".join(f"{title(self._graph[t['node']])} (node {t['node']}), {t['input']}" for t in targets)
 
 
-def _place(graph, target):
-    return f"{title(graph[target['node']])} (node {target['node']}), {target['input']}"
+def _place(target):
+    return target["node"], target["input"]
+
+
+def _conversion(suggestion, target):
+    """How a suggested mapping converts the value for the same input."""
+    found = (t for p in suggestion["parameters"] for t in p["targets"] if _place(t) == _place(target))
+    return next(found, {}).get("convert")
 
 
 def _short(value):

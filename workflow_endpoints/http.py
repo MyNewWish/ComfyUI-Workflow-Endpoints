@@ -86,9 +86,9 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE):
 
     @routes.post(PREFIX + "/admin/sizes")
     @reports_errors
-    async def look_up_sizes(request):
+    async def learn_sizes(request):
         """Asks Hugging Face for sizes that aren't known. Slow, so the page shows the templates first."""
-        return web.json_response({"found": await fit.look_up_sizes(await asyncio.to_thread(library.list))})
+        return web.json_response({"found": await fit.learn_sizes(await asyncio.to_thread(library.list))})
 
     @routes.put(PREFIX + "/admin/templates/{name}/override")
     @reports_errors

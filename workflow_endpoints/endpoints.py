@@ -36,7 +36,7 @@ class Endpoints:
         self._fit = fit
 
     async def list(self):
-        return await asyncio.to_thread(self._summaries, self._store.endpoints())
+        return await asyncio.to_thread(lambda: self._summaries(self._store.endpoints()))
 
     async def suggest_mapping(self, template_name, graph):
         """A mapping to confirm, with everything else that can be chosen."""
@@ -146,7 +146,7 @@ class Endpoints:
     def _template_states(self, endpoints):
         """How the installed template of each endpoint compares: current, update_available, gone or unknown."""
         try:
-            present = self._library.has([e["name"] for e in endpoints]) if endpoints else set()
+            present = self._library.usable_among([e["name"] for e in endpoints]) if endpoints else set()
         except Refused:
             return {e["id"]: "unknown" for e in endpoints}
         states = {}

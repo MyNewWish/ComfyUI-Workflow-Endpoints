@@ -1,8 +1,8 @@
 import unittest
 
-from tests.graphs import DEFINITIONS, node, text_to_image, with_references
+from tests.graphs import DEFINITIONS, node, text_to_image, text_to_video, with_references
 from workflow_endpoints.carry_over import carry_over
-from workflow_endpoints.mapping import find_problems
+from workflow_endpoints.mapping import apply, find_problems
 from workflow_endpoints.suggestion import suggest
 
 
@@ -91,6 +91,55 @@ class CarryOverTest(unittest.TestCase):
         self.assertEqual([t["node"] for t in self.parameter("images", mapping)["targets"]], ["20", "21"])
         self.assertIn(("images", "This is new in the template."), review)
         self.assertEqual(find_problems(self.new, DEFINITIONS, mapping), [])
+
+    def test_an_input_that_is_now_connected(self):
+        self.new["90"] = node("MadeUpNumber", value=512)
+        self.new["3"]["inputs"]["width"] = ["90", 0]
+        self.parameter("width").update(kind=None)
+
+        self.assertIn(("width", "Its input is now set by another node, so callers can no longer set it."), self.carried()[1])
+
+    def test_another_file_that_the_template_can_take(self):
+        self.old, self.new = with_references(), with_references()
+        for graph in (self.old, self.new):
+            del graph["1"]["inputs"]["image2"], graph["21"], graph["22"]
+        self.mapping = suggest(self.old, DEFINITIONS)
+        self.new["21"] = node("MadeUpPhoto", image="b.png")
+        self.new["1"]["inputs"]["image2"] = ["21", 0]
+
+        mapping, review = self.carried()
+
+        self.assertEqual(len(self.parameter("images", mapping)["targets"]), 1)
+        message = "The template can also use it for MadeUpPhoto (node 21), image. Add that if callers should set it."
+        self.assertEqual(review, [("images", message)])
+
+    def video(self, fps_is_mapped):
+        self.old, self.new = text_to_video(), text_to_video()
+        self.new["7"]["inputs"]["fps"] = 24.0
+        self.mapping = suggest(self.old, DEFINITIONS)
+        if not fps_is_mapped:
+            self.mapping["parameters"] = [p for p in self.mapping["parameters"] if p["name"] != "fps"]
+
+    def test_a_new_frame_rate_keeps_the_length_in_seconds(self):
+        for fps_is_mapped in (True, False):
+            self.video(fps_is_mapped)
+            self.new["3"]["inputs"]["length"] = 121
+
+            mapping, review = self.carried()
+
+            self.assertIn(("duration", "The template now makes 24 frames a second instead of 16."), review)
+            self.assertEqual(self.parameter("duration", mapping)["default"], 5.04)
+            self.assertEqual(apply(self.new, mapping, {})["3"]["inputs"]["length"], 121)
+            self.assertEqual(apply(self.new, mapping, {"duration": 5})["3"]["inputs"]["length"], 121)
+
+    def test_a_frame_rate_the_user_chose_is_kept_but_flagged(self):
+        self.video(fps_is_mapped=False)
+        self.parameter("duration")["targets"][0]["convert"]["fps"] = 12
+
+        mapping, review = self.carried()
+
+        self.assertEqual(self.parameter("duration", mapping)["targets"][0]["convert"]["fps"], 12)
+        self.assertIn(("duration", "The template now makes 24 frames a second instead of 16. Yours is still 12."), review)
 
     def test_problems_that_remain_are_flagged(self):
         look = {"name": "mode", "kind": None, "type": "choice", "default": "slow", "targets": [{"node": "50", "input": "mode"}]}

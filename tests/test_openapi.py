@@ -118,6 +118,11 @@ class OpenApiTest(EndpointLifeTest):
             url = (await self.spec(prefix))["servers"][0]["url"]
             self.assertEqual(url, str(self.client.make_url(f"{prefix}{BASE}/v1")))
 
+    async def test_results_can_be_of_any_type(self):
+        answer = (await self.spec())["paths"]["/jobs/{id}/outputs/{number}"]["get"]["responses"]["200"]
+
+        self.assertEqual(list(answer["content"]), ["*/*"])
+
     async def test_descriptions_say_what_comes_out_and_what_is_default(self):
         await self.call("PUT", "/admin/tasks/text-to-image/default", {"endpoint": "tiny_image"})
 

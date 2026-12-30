@@ -1,13 +1,9 @@
 import json
 
-from aiohttp.test_utils import TestClient, TestServer
-
 from tests.fakes import RouteTestCase, node
 from tests.graphs import text_to_image
 
 BASE = "/workflow-endpoints"
-ADMIN = f"{BASE}/admin"
-API = f"{BASE}/v1"
 
 
 class EndpointLifeTest(RouteTestCase):
@@ -27,9 +23,7 @@ class EndpointLifeTest(RouteTestCase):
         self.assertEqual((await self.call("POST", "/admin/endpoints", body))[0], 201)
 
     async def restart(self):
-        self.client = TestClient(TestServer(self.start_node()))
-        await self.client.start_server()
-        self.addAsyncCleanup(self.client.close)
+        self.client = await self.restarted()
 
     async def endpoint(self, name="tiny_image"):
         _, body = await self.call("GET", "/admin/endpoints")

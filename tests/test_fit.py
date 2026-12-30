@@ -2,7 +2,7 @@ import asyncio
 from unittest import mock
 
 from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestServer
 
 from tests.fakes import GB, RouteTestCase, model, node
 from tests.graphs import text_to_image
@@ -101,18 +101,12 @@ class FitTest(RouteTestCase):
 
         self.assertEqual(await self.allow("giant"), 200)
 
-        fit = await self.fit("giant", await self.app_client(self.start_node()))
+        fit = await self.fit("giant", await self.restarted())
         self.assertEqual((fit["level"], fit["overridden"]), ("blocked", True))
         self.assertEqual((await self.expose("giant"))[0], 201)
         self.assertEqual(await self.allow("giant", False), 200)
         self.assertFalse((await self.fit("giant"))["overridden"])
         self.assertEqual(await self.allow("nothing"), 404)
-
-    async def app_client(self, app):
-        client = TestClient(TestServer(app))
-        await client.start_server()
-        self.addAsyncCleanup(client.close)
-        return client
 
     async def test_sizes_of_missing_models_come_from_hugging_face_once(self):
         self.host.add_template("missing", node(1, models=[model("far.safetensors")]))
@@ -142,6 +136,14 @@ class FitTest(RouteTestCase):
 
         self.assertEqual((fit["level"], fit["reason"]), ("unknown", "The size of secret.safetensors is unknown, so it may not fit your GPU."))
         self.assertEqual((await self.client.post(f"{ADMIN}/downloads", json={"template": "gated"})).status, 202)
+
+    async def test_models_with_the_same_name_in_different_folders(self):
+        self.add("twins", twin=60)
+        self.host.workflows["twins"]["nodes"].append(node(9, models=[model("twin.safetensors", "vae")]))
+        self.host.models.add(("vae", "twin.safetensors"))
+        self.host.model_sizes["vae", "twin.safetensors"] = GB
+
+        self.assertEqual(await self.level("twins"), "blocked")
 
     async def test_an_unknown_size_beside_one_that_is_too_large(self):
         self.add("giant", huge=60, odd=None)
@@ -181,7 +183,7 @@ class FitTest(RouteTestCase):
         self.assertEqual((fit["level"], fit["run_seconds"]), ("works", 12.5))
         self.assertEqual((await self.client.post(f"{ADMIN}/downloads", json={"template": "heavy"})).status, 202)
         self.host.workflows["heavy"]["nodes"].append(node(9))  # another version, which hasn't run
-        self.assertEqual(await self.fit("heavy", await self.app_client(self.start_node())) | {"reason": ""}, fit | {"level": "blocked", "reason": "", "run_seconds": None})
+        self.assertEqual(await self.fit("heavy", await self.restarted()) | {"reason": ""}, fit | {"level": "blocked", "reason": "", "run_seconds": None})
 
     async def test_other_machines(self):
         self.add("small", model1=10)
