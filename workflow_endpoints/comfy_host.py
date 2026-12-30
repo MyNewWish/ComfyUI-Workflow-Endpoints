@@ -5,6 +5,7 @@ A Host is any object with the public methods of ComfyHost. Tests use a fake.
 
 import copy
 import json
+import time
 import uuid
 from functools import cached_property
 from pathlib import Path
@@ -33,21 +34,52 @@ class ComfyHost:
     async def validate(self, graph):
         """ComfyUI's objections to a graph, as [{node, input, type, message}]."""
         # Validation converts values in place, so it gets a copy.
-        valid, error, _, node_errors = await execution.validate_prompt(uuid.uuid4().hex, copy.deepcopy(graph), None)
-        found = [
-            {
-                "node": node_id,
-                "input": (e.get("extra_info") or {}).get("input_name"),
-                "type": e["type"],
-                "message": f"{e['message']}: {e['details']}" if e.get("details") else e["message"],
-            }
-            for node_id, node in node_errors.items()
-            for e in node["errors"]
-        ]
-        if not valid and not found:
-            details = f": {error['details']}" if error.get("details") else ""
-            found.append({"node": None, "input": None, "type": error["type"], "message": error["message"] + details})
-        return found
+        return _objections(await execution.validate_prompt(str(uuid.uuid4()), copy.deepcopy(graph), None))
+
+    async def run(self, job_id, graph, outputs):
+        """Queue a graph to produce these output nodes, unless ComfyUI objects to it.
+
+        job_id must be a UUID. Returns the objections, in the format of validate.
+        """
+        server = PromptServer.instance
+        graph = copy.deepcopy(graph)
+        server.node_replace_manager.apply_replacements(graph)
+        result = await execution.validate_prompt(job_id, graph, outputs)
+        objections = _objections(result)
+        if not objections:
+            number = server.number
+            server.number += 1
+            extra_data = {"create_time": int(time.time() * 1000)}
+            server.prompt_queue.put((number, job_id, graph, extra_data, result[2], {}))
+        return objections
+
+    def job_state(self, job_id):
+        """How a queued graph is doing, or None if ComfyUI has no record of it.
+
+        {status}, with error if it failed and outputs, by node ID, if it succeeded.
+        """
+        queue = PromptServer.instance.prompt_queue
+        # Checked before the history, because a job moves from here to there.
+        running, waiting = queue.get_current_queue_volatile()
+        for status, items in (("running", running), ("queued", waiting)):
+            if any(item[1] == job_id for item in items):
+                return {"status": status}
+        entry = queue.get_history(job_id, map_function=lambda e: {"outputs": e["outputs"], "status": e["status"]})
+        return _ended(entry[job_id]) if job_id in entry else None
+
+    def cancel_job(self, job_id):
+        """Take a job out of the queue, or tell it to stop if it is running."""
+        queue = PromptServer.instance.prompt_queue
+        if not queue.delete_queue_item(lambda item: item[1] == job_id):
+            queue.interrupt_if_running(job_id)
+
+    def output_path(self, file):
+        """Where a result file is, or None if it is gone or outside ComfyUI's folders."""
+        directory = folder_paths.get_directory_by_type(file["type"])
+        if directory is None:
+            return None
+        path = Path(directory, file["subfolder"], file["filename"]).resolve()
+        return path if path.is_relative_to(Path(directory).resolve()) and path.is_file() else None
 
     def library_index(self):
         """Categories of official templates, each with a title and its templates."""
@@ -108,6 +140,38 @@ def _definition(node_class):
     if hasattr(node_class, "GET_NODE_INFO_V1"):
         return node_class.GET_NODE_INFO_V1()
     return {"input": node_class.INPUT_TYPES(), "output_node": bool(getattr(node_class, "OUTPUT_NODE", False))}
+
+
+def _objections(validation):
+    """What validate_prompt found, as [{node, input, type, message}]."""
+    valid, error, _, node_errors = validation
+    found = [
+        {
+            "node": node_id,
+            "input": (e.get("extra_info") or {}).get("input_name"),
+            "type": e["type"],
+            "message": f"{e['message']}: {e['details']}" if e.get("details") else e["message"],
+        }
+        for node_id, node in node_errors.items()
+        for e in node["errors"]
+    ]
+    if not valid and not found:
+        details = f": {error['details']}" if error.get("details") else ""
+        found.append({"node": None, "input": None, "type": error["type"], "message": error["message"] + details})
+    return found
+
+
+def _ended(entry):
+    """The outcome of a run in ComfyUI's history."""
+    messages = dict((entry["status"] or {}).get("messages") or [])
+    if "execution_interrupted" in messages:
+        return {"status": "cancelled"}
+    if (entry["status"] or {}).get("completed"):
+        return {"status": "succeeded", "outputs": entry["outputs"]}
+    error = messages.get("execution_error")
+    if not error:
+        return {"status": "failed", "error": "ComfyUI gave no reason."}
+    return {"status": "failed", "error": f"{error['node_type']} (node {error['node_id']}): {error['exception_message'].strip()}"}
 
 
 def install():

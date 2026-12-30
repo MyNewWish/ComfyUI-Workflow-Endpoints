@@ -2,7 +2,7 @@
 
 Install ComfyUI's official templates, then call them from any app or AI agent.
 
-> **Status: early development.** You can browse templates, download their models and expose them. Calling endpoints comes next; see the [design](docs/design.md).
+> **Status: early development.** You can browse templates, download their models, expose them and call them. See the [design](docs/design.md).
 
 A ComfyUI custom node that will:
 
@@ -22,6 +22,18 @@ git clone https://github.com/MyNewWish/ComfyUI-Workflow-Endpoints.git
 ```
 
 Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/workflow-endpoints/` on ComfyUI's address.
+
+## Call an endpoint
+
+Expose a template on the page, then send its parameters. Any you leave out use the template's own values, except `seed`, which is random.
+
+```
+curl -X POST "http://127.0.0.1:8188/workflow-endpoints/v1/templates/image_z_image_turbo/jobs?wait=60" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "a red bicycle in the rain"}'
+```
+
+The answer is a job. If its `status` is still `queued` or `running` after `wait` seconds (300 at most), ask again at `/workflow-endpoints/v1/jobs/{id}`. When it is `succeeded`, each item in `outputs` has a `url` to download. To stop a job, `POST` to `/workflow-endpoints/v1/jobs/{id}/cancel`.
 
 ## Run the tests
 

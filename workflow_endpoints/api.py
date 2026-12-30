@@ -1,0 +1,85 @@
+"""The public REST API."""
+
+import math
+import mimetypes
+from urllib.parse import quote
+
+from aiohttp import web
+
+from .errors import Refused
+from .jobs import UNFINISHED
+from .requests import read_object
+from .responses import PREFIX, reports_errors
+
+MAX_WAIT = 300  # seconds
+
+
+def add_api_routes(routes, jobs):
+    @routes.post(PREFIX + "/v1/templates/{name}/jobs")
+    @reports_errors
+    async def submit(request):
+        wait = _wait(request)
+        job = await jobs.submit(request.match_info["name"], await read_object(request))
+        if wait:
+            job = await jobs.wait(job["id"], wait)
+        return web.json_response(_public(job, request), status=202 if job["status"] in UNFINISHED else 200)
+
+    @routes.get(PREFIX + "/v1/jobs/{id}")
+    @reports_errors
+    async def get_job(request):
+        return web.json_response(_public(await jobs.get(request.match_info["id"]), request))
+
+    @routes.post(PREFIX + "/v1/jobs/{id}/cancel")
+    @reports_errors
+    async def cancel(request):
+        return web.json_response(_public(await jobs.cancel(request.match_info["id"]), request))
+
+    @routes.get(PREFIX + "/v1/jobs/{id}/outputs/{number}")
+    @reports_errors
+    async def download_output(request):
+        file, path = await jobs.output(request.match_info["id"], request.match_info["number"])
+        headers = {
+            "Content-Type": _content_type(file["filename"]),
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(file['filename'])}",
+            "X-Content-Type-Options": "nosniff",
+        }
+        return web.FileResponse(path, headers=headers)
+
+
+def _wait(request):
+    text = request.query.get("wait", "0")
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = math.nan
+    if not 0 <= seconds <= MAX_WAIT:
+        raise Refused(400, "invalid_request", f"wait must be a number of seconds from 0 to {MAX_WAIT}.", "wait")
+    return seconds
+
+
+def _public(job, request):
+    # ComfyUI serves every route under /api too, so links stay where the caller is.
+    base = request.path.split(PREFIX)[0] + PREFIX
+    outputs = [
+        {
+            "filename": file["filename"],
+            "content_type": _content_type(file["filename"]),
+            "url": f"{base}/v1/jobs/{job['id']}/outputs/{number}",
+        }
+        for number, file in enumerate(job["outputs"])
+    ]
+    return {
+        "id": job["id"],
+        "template": job["endpoint_name"],
+        "status": job["status"],
+        "parameters": job["parameters"],
+        "outputs": outputs,
+        "texts": job["texts"],
+        "error": job["error"],
+        "created_at": job["created_at"],
+        "finished_at": job["finished_at"],
+    }
+
+
+def _content_type(filename):
+    return mimetypes.guess_type(filename)[0] or "application/octet-stream"

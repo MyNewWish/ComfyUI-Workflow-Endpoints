@@ -60,6 +60,8 @@ class FakeHost:
         self.errors = []  # what ComfyUI objects to in any graph
         self.checked = []  # graphs that were validated
         self.directory = tempfile.mkdtemp()
+        self.queue = {}  # job id: what job_state answers
+        self.runs = {}  # job id: (graph, outputs) that was queued
 
     def add_template(self, name, *nodes, category="Image", subgraphs=(), **fields):
         entry = {"name": name, "title": name, "description": "", "mediaSubtype": "webp", "openSource": True, **fields}
@@ -85,6 +87,25 @@ class FakeHost:
     async def validate(self, graph):
         self.checked.append(graph)
         return copy.deepcopy(self.errors)
+
+    async def run(self, job_id, graph, outputs):
+        if not self.errors:
+            self.runs[job_id] = (graph, outputs)
+            self.queue[job_id] = {"status": "queued"}
+        return copy.deepcopy(self.errors)
+
+    def job_state(self, job_id):
+        return self.queue.get(job_id)
+
+    def cancel_job(self, job_id):
+        if self.queue[job_id]["status"] == "queued":
+            del self.queue[job_id]
+        else:
+            self.queue[job_id] = {"status": "cancelled"}
+
+    def output_path(self, file):
+        path = Path(self.directory) / file["type"] / file["subfolder"] / file["filename"]
+        return path if path.is_file() else None
 
     def library_index(self):
         if self.library_missing:

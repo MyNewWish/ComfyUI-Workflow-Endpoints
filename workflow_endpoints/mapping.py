@@ -77,7 +77,7 @@ def find_problems(graph, definitions, mapping):
             message = _target_problem(graph, definitions, target, PARAMETERS[name])
             if message:
                 problem(name, message)
-        if not _is_type(parameter["default"], PARAMETERS[name]):
+        if not is_type(parameter["default"], PARAMETERS[name]):
             problem(name, f"The default must be {PARAMETERS[name]}.")
     if not mapping["outputs"]:
         problem("outputs", "Choose at least one output node.")
@@ -305,7 +305,7 @@ def _is_link(value):
     return isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and isinstance(value[1], int)
 
 
-def _is_type(value, kind):
+def is_type(value, kind):
     if kind == "string":
         return isinstance(value, str)
     if isinstance(value, bool):

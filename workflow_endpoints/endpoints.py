@@ -2,11 +2,10 @@
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
 
 from .errors import Refused
 from .mapping import PARAMETERS, find_problems, input_specs, suggest
-from .store import NameTaken
+from .store import NameTaken, now
 
 RESERVED_PREFIXES = ("predefined_", "custom_")
 
@@ -43,7 +42,7 @@ class Endpoints:
             "template_version": await asyncio.to_thread(self._library.version, template_name),
             "graph": graph,
             "mapping": mapping,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "created_at": now(),
         }
         try:
             await asyncio.to_thread(self._store.add_endpoint, endpoint)
@@ -64,8 +63,7 @@ class Endpoints:
         graph = _with_installed_names(graph, definitions, models)
         errors = [e for e in await self._host.validate(graph) if not _is_missing_sample(e, graph, definitions)]
         if errors:
-            reasons = " ".join(_describe(e, graph) for e in errors)
-            raise Refused(422, "invalid_graph", f"ComfyUI can't run this template. {reasons}")
+            raise Refused(422, "invalid_graph", f"ComfyUI can't run this template. {describe_errors(errors, graph)}")
         return graph, definitions
 
 
@@ -104,6 +102,11 @@ def _is_missing_sample(error, graph, definitions):
         if len(spec) > 1 and any(key.endswith("_upload") and value for key, value in spec[1].items())
     }
     return error["input"] in uploads or bool(uploads and error["type"] == "custom_validation_failed")
+
+
+def describe_errors(errors, graph):
+    """ComfyUI's objections to a graph, as text."""
+    return " ".join(_describe(e, graph) for e in errors)
 
 
 def _describe(error, graph):

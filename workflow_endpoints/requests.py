@@ -1,5 +1,7 @@
 """The shape of request bodies."""
 
+import json
+import math
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
@@ -51,6 +53,25 @@ class SuggestionRequest(BaseModel):
 
 class EndpointRequest(SuggestionRequest):
     mapping: Mapping
+
+
+async def read_object(request):
+    """The request's JSON body as a dict. No body counts as an empty one."""
+    body = await request.read()
+    try:
+        value = json.loads(body, parse_float=_finite, parse_constant=_finite) if body.strip() else {}
+    except (ValueError, RecursionError):
+        value = None
+    if not isinstance(value, dict):
+        raise Refused(400, "invalid_request", "The body must be a JSON object.")
+    return value
+
+
+def _finite(text):
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError("JSON numbers must be finite")
+    return number
 
 
 async def read(request, model):

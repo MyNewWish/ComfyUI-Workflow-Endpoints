@@ -1,28 +1,31 @@
-"""HTTP routes. ComfyUI also serves each of them under /api."""
+"""The page and its management routes. ComfyUI also serves each route under /api."""
 
 import asyncio
-from functools import wraps
 from pathlib import Path
 
 from aiohttp import web
 
+from .api import add_api_routes
 from .catalog import LibraryTemplates, search
 from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
+from .jobs import Jobs
 from .mapping import TASKS
 from .requests import DownloadRequest, EndpointRequest, ModelRequest, SuggestionRequest, read
+from .responses import PREFIX, reports_errors
 from .store import Store
 
-PREFIX = "/workflow-endpoints"
 PAGE = Path(__file__).parent.parent / "web" / "page"
 PAGE_ASSETS = {"page.css", "page.js", "api.js", "converter.js", "downloads.js", "expose.js", "format.js"}
 
 
 def add_routes(routes, host, hugging_face=HUGGING_FACE):
     library = LibraryTemplates(host)
-    endpoints = Endpoints(host, library, Store(host.data_directory()))
+    store = Store(host.data_directory())
+    endpoints = Endpoints(host, library, store)
     downloads = Downloads(host, hugging_face)
+    add_api_routes(routes, Jobs(host, store))
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)
@@ -41,7 +44,7 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
         return _page_file(name)
 
     @routes.get(PREFIX + "/converter")
-    @_reports_refusals
+    @reports_errors
     async def converter(request):
         """ComfyUI's own page, isolated from the user's tabs. The page hides it in a frame."""
         script = f"<script>{(PAGE / 'isolate.js').read_text(encoding='utf-8')}</script>"
@@ -52,7 +55,7 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     @routes.get(PREFIX + "/admin/templates")
-    @_reports_refusals
+    @reports_errors
     async def list_templates(request):
         # Reads files, so it must not hold up ComfyUI's event loop.
         templates = await asyncio.to_thread(library.list)
@@ -63,7 +66,7 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
         return web.json_response({"categories": categories, "templates": matches})
 
     @routes.get(PREFIX + "/admin/templates/{name}/workflow")
-    @_reports_refusals
+    @reports_errors
     async def template_workflow(request):
         return web.json_response(await asyncio.to_thread(library.workflow, request.match_info["name"]))
 
@@ -72,33 +75,33 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
         return web.json_response({"downloads": downloads.list()})
 
     @routes.post(PREFIX + "/admin/downloads")
-    @_reports_refusals
+    @reports_errors
     async def download_models(request):
         body = await read(request, DownloadRequest)
         downloads.add(await asyncio.to_thread(library.missing_models, body["template"]))
         return web.json_response({"downloads": downloads.list()}, status=202)
 
     @routes.post(PREFIX + "/admin/downloads/cancel")
-    @_reports_refusals
+    @reports_errors
     async def cancel_download(request):
         body = await read(request, ModelRequest)
         downloads.cancel(body["directory"], body["name"])
         return web.json_response({"downloads": downloads.list()})
 
     @routes.post(PREFIX + "/admin/suggestions")
-    @_reports_refusals
+    @reports_errors
     async def suggest_mapping(request):
         body = await read(request, SuggestionRequest)
         mapping = await endpoints.suggest_mapping(body["template"], body["graph"])
         return web.json_response({"mapping": mapping, "tasks": TASKS})
 
     @routes.get(PREFIX + "/admin/endpoints")
-    @_reports_refusals
+    @reports_errors
     async def list_endpoints(request):
         return web.json_response({"endpoints": await endpoints.list()})
 
     @routes.post(PREFIX + "/admin/endpoints")
-    @_reports_refusals
+    @reports_errors
     async def create_endpoint(request):
         body = await read(request, EndpointRequest)
         return web.json_response(await endpoints.create(body["template"], body["graph"], body["mapping"]), status=201)
@@ -107,14 +110,3 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
 def _page_file(name):
     # no-cache makes the browser check for a new version after an update.
     return web.FileResponse(PAGE / name, headers={"Cache-Control": "no-cache"})
-
-
-def _reports_refusals(handler):
-    @wraps(handler)
-    async def handle(request):
-        try:
-            return await handler(request)
-        except Refused as refusal:
-            return web.json_response(refusal.body, status=refusal.status)
-
-    return handle
