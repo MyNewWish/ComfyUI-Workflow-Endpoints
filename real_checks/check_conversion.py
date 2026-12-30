@@ -17,7 +17,7 @@ import asyncio
 import json
 import sys
 
-from harness import REPO, SITE, open_tab, run, show
+from harness import NODE, REPO, SITE, open_tab, run, show
 
 sys.path.insert(0, str(REPO))
 
@@ -60,7 +60,7 @@ async def check(session, work, templates, options):
     if "UNSAVED WORK" not in before["local storage"]:
         raise RuntimeError("The check could not create unsaved work, so it can't tell whether it is kept.")
 
-    page = await open_tab(session, work, f"{SITE}/workflow-endpoints/")
+    page = await open_tab(session, work, f"{NODE}/")
     await page.wait_for("document.querySelector('.card')")
     failed, refused, unmapped = [], [], []
     graphs = {}

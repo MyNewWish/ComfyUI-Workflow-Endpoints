@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import aiohttp
 REPO = Path(__file__).resolve().parent.parent
 PORT = 8199
 SITE = f"http://127.0.0.1:{PORT}"
+NODE = f"{SITE}/workflow-endpoints"
 CHROME = [
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -36,6 +38,10 @@ def run(check, description, add_options=lambda parser: None):
     options = parser.parse_args()
     if not options.chrome:
         parser.error("Chrome was not found. Give its path with --chrome.")
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", PORT)) == 0:
+            parser.error(f"Port {PORT} is already in use. Stop the program that uses it first.")
     sys.exit(asyncio.run(_run(check, options)))
 
 
@@ -118,7 +124,7 @@ async def wait_for_node(session, work, comfyui):
         if comfyui.poll() is not None:
             break
         try:
-            async with session.get(f"{SITE}/workflow-endpoints/admin/templates") as response:
+            async with session.get(f"{NODE}/admin/templates") as response:
                 if response.status == 200:
                     return [t["name"] for t in (await response.json())["templates"]]
         except aiohttp.ClientError:

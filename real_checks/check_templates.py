@@ -6,7 +6,7 @@ Not part of the normal tests. Run it with ComfyUI's Python, from any folder:
 
 It starts its own ComfyUI on port 8199, without other custom nodes and with
 temporary user, input, output and temp folders. No package is installed.
-Missing models ARE downloaded, up to about 100 GB in all, into the model folders
+Missing models ARE downloaded, up to about 85 GB in all, into the model folders
 of the ComfyUI you name, and stay there.
 
 Each template is downloaded and exposed through the page with the mapping it
@@ -18,114 +18,90 @@ with the request. --save keeps the results.
 import asyncio
 import io
 import json
-import struct
 from pathlib import Path
 
 import aiohttp
-import av
-import numpy
-from harness import SITE, open_tab, run, show
-from PIL import Image
+from harness import NODE, SITE, open_tab, run, show
+from judging import (
+    Wrong,
+    describe_blue_vase,
+    describe_music,
+    describe_red_vase,
+    describe_vase_model,
+    describe_video,
+    expect,
+    open_picture,
+)
 
-NODE = f"{SITE}/workflow-endpoints"
 FIRST = "image_z_image_turbo"
-SAMPLING = {"seed", "steps", "cfg"}
 
-
-# What a result must be. Each returns a description, or raises Wrong.
-
-
-class Wrong(Exception):
-    """A result that doesn't match the request."""
-
-
-def is_blue_vase(content, reference):
-    image = Image.open(io.BytesIO(content)).convert("RGB")
-    expect(image.size == (768, 768), f"is {image.size}, not 768 x 768")
-    expect(main_colour(image) == "blue", f"is {main_colour(image)}, not blue")
-    height, width = extent(image)
-    expect(height > width, "is not taller than it is wide")
-    return f"{image.width} x {image.height}, blue"
-
-
-def is_same_vase_in_red(content, reference):
-    image = Image.open(io.BytesIO(content)).convert("RGB")
-    expect(image.width == image.height, f"is {image.size}, but the reference is square")
-    expect(main_colour(image) == "red", f"is {main_colour(image)}, not red")
-    return f"{image.width} x {image.height}, red, shape {same_shape(image, reference):.0%} the same"
-
-
-def is_video_of_vase(content, reference):
-    with av.open(io.BytesIO(content)) as file:
-        seconds = file.duration / av.time_base
-        frames = [frame.to_image() for frame in file.decode(video=0)]
-    expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
-    expect(main_colour(frames[0]) == "blue", "does not start with the blue vase")
-    shape = same_shape(frames[0], reference)
-    change = numpy.abs(pixels(frames[0]) - pixels(frames[-1])).mean()
-    expect(change > 0.5, "does not move")
-    size = f"{frames[0].width} x {frames[0].height}"
-    return f"{size}, {len(frames)} frames, {seconds:.2f} s, first frame {shape:.0%} the same"
-
-
-def is_music(content, reference):
-    with av.open(io.BytesIO(content)) as file:
-        rate = file.streams.audio[0].rate
-        sound = numpy.concatenate([to_floats(frame) for frame in file.decode(audio=0)], axis=1)
-    seconds = sound.shape[1] / rate
-    expect(abs(seconds - 20) < 1, f"lasts {seconds:.2f} seconds, not 20")
-    loudness = float(numpy.sqrt((sound**2).mean()))
-    expect(loudness > 0.01, "is silent")
-    return f"{seconds:.2f} s, loudness {loudness:.2f}"
-
-
-def is_vase_model(content, reference):
-    points = read_points(content)
-    low, high = points.min(axis=0), points.max(axis=0)
-    # The model also builds the shadow in the picture, as a thin floor under the vase.
-    vase = points[points[:, 1] > low[1] + 0.03 * (high[1] - low[1])]
-    width, height, _ = numpy.ptp(vase, axis=0)
-    drawn_height, drawn_width = extent(reference)
-    found, expected = height / width, drawn_height / drawn_width
-    expect(abs(found / expected - 1) < 0.15, f"is {found:.2f} times as tall as wide, the picture {expected:.2f}")
-    return f"{len(points)} points, {found:.2f} times as tall as wide (picture: {expected:.2f})"
-
-
-# In the order they run. "parameters" is what the page should suggest.
+# In the order they run. "mapping" is what the page should suggest: the node inputs that each
+# parameter sets, checked by hand. If a template changes, check its new mapping and update this.
 TEMPLATES = {
     FIRST: {
         "task": "text-to-image",
-        "parameters": {"prompt", "width", "height", *SAMPLING},
+        "mapping": {
+            "prompt": ["57:27.text"],
+            "width": ["57:13.width"],
+            "height": ["57:13.height"],
+            "seed": ["57:3.seed"],
+            "steps": ["57:3.steps"],
+            "cfg": ["57:3.cfg"],
+        },
         "send": {
             "prompt": "Product photo of one tall slim glossy blue ceramic vase, centred, whole vase visible, plain white background",
             "width": 768,
             "height": 768,
         },
-        "check": is_blue_vase,
+        "describe": describe_blue_vase,
     },
     "image_flux2_klein_image_edit_4b_base": {
         "task": "image-to-image",
-        "parameters": {"prompt", "negative_prompt", "images", *SAMPLING},
+        "mapping": {
+            "prompt": ["75:74.text"],
+            "negative_prompt": ["75:67.text"],
+            "seed": ["75:73.noise_seed"],
+            "steps": ["75:62.steps"],
+            "cfg": ["75:63.cfg"],
+            "images": ["76.image"],
+        },
         "send": {"prompt": "Change the colour of the vase to bright red. Keep its shape, its position and the white background."},
-        "check": is_same_vase_in_red,
+        "describe": describe_red_vase,
     },
     "video_minimax_h3_i2v": {
         "task": "image-to-video",
-        "parameters": {"prompt", "duration", "seed", "images"},
+        "mapping": {
+            "prompt": ["105:104.prompt"],
+            "duration": ["105:111.value"],
+            "seed": ["105:15.noise_seed"],
+            "images": ["114.image"],
+        },
         "send": {"prompt": "The vase from <Picture 1> stands still while the camera slowly moves closer.", "duration": 2},
-        "check": is_video_of_vase,
+        "describe": describe_video,
     },
     "audio_ace_step_1_5_checkpoint": {
         "task": "text-to-audio",
-        "parameters": {"prompt", "lyrics", "duration", *SAMPLING},
+        "mapping": {
+            "prompt": ["94.tags"],
+            "lyrics": ["94.lyrics"],
+            "duration": ["94.duration", "98.seconds"],
+            "seed": ["3.seed", "94.seed"],
+            "steps": ["3.steps"],
+            "cfg": ["3.cfg"],
+        },
         "send": {"prompt": "calm solo piano, slow, warm", "lyrics": "[Instrumental]", "duration": 20},
-        "check": is_music,
+        "describe": describe_music,
     },
     "3d_hunyuan3d-v2.1": {
         "task": "to-3d",
-        "parameters": {"images", *SAMPLING},
+        "mapping": {
+            "seed": ["19:7.seed"],
+            "steps": ["19:7.steps"],
+            "cfg": ["19:7.cfg"],
+            "images": ["2.image"],
+        },
         "send": {},
-        "check": is_vase_model,
+        "describe": describe_vase_model,
     },
 }
 
@@ -137,40 +113,44 @@ async def check(session, work, installed, options):
     for name in chosen:
         if name in gone:
             continue
-        expected = TEMPLATES[name]
         print(f"\n{name}")
         try:
-            page = await open_tab(session, work, f"{NODE}/")
-            await page.wait_for("document.querySelector('.card')")
-            before = await install(session, page, name)
-            await expose(session, page, name, expected)
-            values = {"seed": 1, **expected["send"]}
-            if "images" in expected["parameters"]:
-                expect(reference is not None, "has no reference, because the first template failed")
-                values["images"] = [{"file_id": await upload(session, to_png(reference))}]
-            job, content, filename = await generate(session, name, values)
-            if options.save:
-                options.save.mkdir(parents=True, exist_ok=True)
-                (options.save / f"{name}{Path(filename).suffix}").write_bytes(content)
-            described = expected["check"](content, reference)
-            if name == FIRST:
-                reference = Image.open(io.BytesIO(content)).convert("RGB")
-            after = (await find_template(session, name))["fit"]
-            expect(after["level"] == "works", f"has level {after['level']} after running")
-            size = before["largest"]["bytes"] / 1e9
-            results.append(f"{name}: {before['level']} ({size:.1f} GB), {job['run_seconds']:.0f} s. {described}")
-            print(f"  {described}")
-        except (Wrong, RuntimeError, TimeoutError, aiohttp.ClientError) as error:
+            description, content = await check_one(session, work, name, reference, options.save)
+        except Exception as error:  # the other templates are still worth checking
             problem = str(error) if isinstance(error, Wrong) else repr(error)
             wrong.append(f"{name}: {problem}")
             print(f"  WRONG: {problem}")
-    if results:
-        machine = before["machine"]
-        print(f"\n{machine['gpu']}, {machine['vram_bytes'] / 1e9:.1f} GB, {machine['ram_bytes'] / 1e9:.1f} GB of RAM")
-    show("Level before, largest model, run time and result", results)
+            continue
+        if name == FIRST:
+            reference = open_picture(content)
+        results.append(f"{name}: {description}")
+        print(f"  {description}")
+    show("Correct", results)
     show("No longer in the templates package. Replace it with a similar one", gone)
     show("Wrong", wrong)
     return 1 if wrong or gone else 0
+
+
+async def check_one(session, work, name, reference, folder):
+    """Installs, exposes and runs a template. Returns a description and the result."""
+    expected = TEMPLATES[name]
+    page = await open_tab(session, work, f"{NODE}/")
+    await page.wait_for("document.querySelector('.card')")
+    fit = await install(session, page, name)
+    await expose(session, page, name, expected)
+    values = {"seed": 1, **expected["send"]}
+    if "images" in expected["mapping"]:
+        expect(reference is not None, "has no reference, because the first template failed")
+        values["images"] = [{"file_id": await upload(session, to_png(reference))}]
+    job, content, filename = await generate(session, name, values)
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}{Path(filename).suffix}").write_bytes(content)
+    description = expected["describe"](content, reference)
+    level = (await find_template(session, name))["fit"]["level"]
+    expect(level == "works", f"has level {level} after running")
+    size = f"{fit['largest']['bytes'] / 1e9:.1f} GB"
+    return f"GPU level {fit['level']} ({size}), ran {job['run_seconds']:.0f} s. {description}", content
 
 
 async def install(session, page, name):
@@ -195,10 +175,10 @@ async def expose(session, page, name, expected):
     await page.wait_for("!document.getElementById('expose').open || document.querySelector('#expose-status.error')")
     problem = await page.run("document.querySelector('#expose-status.error')?.textContent")
     expect(not problem, f"could not be exposed. {problem}")
-    described = await call(session, "GET", f"v1/templates/{name}")
-    found = {p["name"] for p in described["parameters"] + described["extra"]}
-    expect(described["task"] == expected["task"], f"was suggested as {described['task']}")
-    expect(found == expected["parameters"], f"got other parameters than expected: {sorted(found ^ expected['parameters'])}")
+    mapping = (await call(session, "GET", f"admin/endpoints/{name}"))["mapping"]
+    found = {p["name"]: [f"{t['node']}.{t['input']}" for t in p["targets"]] for p in mapping["parameters"]}
+    expect(mapping["task"] == expected["task"], f"was suggested as {mapping['task']}")
+    expect(found == expected["mapping"], f"has another mapping than expected: {found}")
 
 
 async def click(page, name, text):
@@ -240,73 +220,10 @@ async def call(session, method, path, **options):
         return answer
 
 
-def expect(condition, problem):
-    if not condition:
-        raise Wrong(problem)
-
-
-def pixels(image):
-    return numpy.asarray(image.convert("RGB").resize((256, 256)), dtype=float)
-
-
-def silhouette(image):
-    """Where the coloured object is, in front of a background without colour."""
-    coloured = is_coloured(image)
-    # Reflections have no colour either, so everything between the outer edges of a row counts.
-    from_left = numpy.logical_or.accumulate(coloured, axis=1)
-    from_right = numpy.logical_or.accumulate(coloured[:, ::-1], axis=1)[:, ::-1]
-    return from_left & from_right
-
-
-def is_coloured(image):
-    values = pixels(image)
-    return values.max(axis=2) - values.min(axis=2) > 30
-
-
-def main_colour(image):
-    found = is_coloured(image)
-    expect(found.mean() > 0.01, "shows nothing coloured")
-    return ("red", "green", "blue")[int(pixels(image)[found].mean(axis=0).argmax())]
-
-
-def extent(image):
-    """The height and width of the object, in the same unit for a square picture."""
-    rows, columns = numpy.nonzero(silhouette(image))
-    return tuple(float(numpy.percentile(v, 99.5) - numpy.percentile(v, 0.5)) for v in (rows, columns))
-
-
-def same_shape(image, reference):
-    """How much of the two objects overlaps."""
-    one, other = silhouette(image), silhouette(reference)
-    share = (one & other).sum() / (one | other).sum()
-    expect(share > 0.6, f"does not follow the reference: only {share:.0%} of the shape is the same")
-    return share
-
-
-def read_points(glb):
-    """The corners of the first mesh in a GLB file, as x, y (up) and z."""
-    magic, _, length, json_length = struct.unpack("<4sIII", glb[:16])
-    expect(magic == b"glTF" and length == len(glb), "is not a complete GLB file")
-    scene = json.loads(glb[20 : 20 + json_length])
-    accessor = scene["accessors"][scene["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
-    view = scene["bufferViews"][accessor["bufferView"]]
-    start = 28 + json_length + view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-    return numpy.frombuffer(glb, "<f4", accessor["count"] * 3, start).reshape(-1, 3)
-
-
 def to_png(image):
     file = io.BytesIO()
     image.save(file, "PNG")
     return file.getvalue()
-
-
-def to_floats(frame):
-    samples = frame.to_ndarray()
-    if samples.dtype.kind == "i":
-        samples = samples / numpy.iinfo(samples.dtype).max
-    if not frame.format.is_planar:
-        samples = samples.reshape(-1, len(frame.layout.channels)).T
-    return samples
 
 
 def add_options(parser):

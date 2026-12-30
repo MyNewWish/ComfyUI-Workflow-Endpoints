@@ -127,7 +127,7 @@ Two slower checks use a real ComfyUI and Chrome. They run on a separate port wit
 python real_checks/check_conversion.py PATH_TO_COMFYUI
 ```
 
-The second takes five templates from download to a result: an image, an edit, a video, music and a 3D model. It needs a GPU, takes a few minutes, and downloads the models you don't have, up to about 100 GB, into that ComfyUI. Add `--save FOLDER` to keep the results:
+The second takes five templates from download to a result: an image, an edit, a video, music and a 3D model. It needs a GPU, takes a few minutes, and downloads the models you don't have, up to about 85 GB, into that ComfyUI. Add `--save FOLDER` to keep the results:
 
 ```
 python real_checks/check_templates.py PATH_TO_COMFYUI

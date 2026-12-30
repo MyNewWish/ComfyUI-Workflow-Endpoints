@@ -280,22 +280,6 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 - An uploaded file's type and extension come from its content, never from the name or type the caller gives. ComfyUI's own `--max-upload-size` is the limit.
 - Uploaded files are checked for type and size, and stored under generated names.
 
-### Measured end to end
-
-`real_checks/check_templates.py` on 2026-12-29, with an RTX 4080 SUPER (16 GB) and 64 GB of RAM. Every suggested mapping was right without a correction. Times are for a first run, including loading the models.
-
-| Template | Level | Largest model | Run time | Request |
-|---|---|---|---|---|
-| `image_z_image_turbo` | fits | 12.3 GB | 10 s | 768 x 768 |
-| `image_flux2_klein_image_edit_4b_base` | fits | 8.0 GB | 33 s | 1 image |
-| `video_minimax_h3_i2v` | slow | 21.0 GB | 59-95 s | 2 seconds, 1 image |
-| `audio_ace_step_1_5_checkpoint` | fits | 10.0 GB | 8 s | 20 seconds |
-| `3d_hunyuan3d-v2.1` | fits | 7.4 GB | 45 s | 1 image |
-
-- The levels match what happened, so the thresholds stay as they are. Nothing above the slow limit was tried.
-- The video template rounds to a length its model accepts: 2 seconds became 2.33.
-- The 3D template also builds a shadow or background in the picture, as a floor.
-
 ## 14. Build order
 
 | Stage | Contents | Done when |
@@ -306,6 +290,22 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 | 3. Breadth | Custom workflows, predefined templates, remaining official templates | An uploaded workflow with an installed custom node works end to end |
 
 Job records are stored from stage 1; the History tab arrives in stage 2.
+
+### Measured end to end
+
+`real_checks/check_templates.py` on 2026-12-29, with an RTX 4080 SUPER (16 GB) and 64 GB of RAM. Every suggested mapping was right: each parameter was compared by hand with the node inputs it sets. Times include loading the models and vary between runs. The video took up to 95 s.
+
+| Template | Level | Largest model | Run time | Request |
+|---|---|---|---|---|
+| `image_z_image_turbo` | fits | 12.3 GB | 10 s | 768 x 768 |
+| `image_flux2_klein_image_edit_4b_base` | fits | 8.0 GB | 33 s | 1 image |
+| `video_minimax_h3_i2v` | slow | 21.0 GB | 59 s | 2 seconds, 1 image |
+| `audio_ace_step_1_5_checkpoint` | fits | 10.0 GB | 8 s | 20 seconds |
+| `3d_hunyuan3d-v2.1` | fits | 7.4 GB | 45 s | 1 image |
+
+- The levels match what happened, so the thresholds stay as they are. Nothing above the slow limit was tried.
+- The video template rounds to a length its model accepts: 2 seconds became 2.33.
+- The 3D template also builds a shadow or background in the picture, as a floor.
 
 ## 15. Risks
 
