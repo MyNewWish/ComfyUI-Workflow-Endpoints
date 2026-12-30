@@ -1,3 +1,5 @@
+import json
+
 from aiohttp.test_utils import TestClient, TestServer
 
 from tests.fakes import RouteTestCase, model, node
@@ -47,6 +49,7 @@ class EndpointsTest(RouteTestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(body["mapping"]["task"], "text-to-image")
+        self.assertIn("image-to-video", body["tasks"])
         self.assertEqual(body["mapping"]["parameters"][0]["default"], "a red fox")
         self.assertEqual(await self.endpoints(), [])
 
@@ -152,6 +155,14 @@ class EndpointsTest(RouteTestCase):
         self.assertEqual((status, body["code"], body["param"]), (422, "invalid_mapping", "seed"))
         self.assertEqual(body["message"], "seed: Node 404 is not in the graph.")
         self.assertEqual(await self.endpoints(), [])
+
+    async def test_defaults_that_are_not_plain_values_are_refused(self):
+        for value in ("true", "NaN", "1e999", "null", "[1]"):
+            parameter = '{"name": "cfg", "default": %s, "targets": [{"node": "4", "input": "cfg"}]}' % value
+            mapping = '{"task": "text-to-image", "outputs": ["6"], "parameters": [%s]}' % parameter
+            body = '{"template": "tiny_image", "graph": %s, "mapping": %s}' % (json.dumps(text_to_image()), mapping)
+            response = await self.client.post(ADMIN + "/endpoints", data=body)
+            self.assertEqual(response.status, 400, value)
 
     async def test_malformed_requests_are_refused(self):
         for body in ({}, [], {"template": "tiny_image", "graph": {"1": {}}, "mapping": {}}, {"template": "tiny_image", "graph": "x"}):

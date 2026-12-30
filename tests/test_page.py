@@ -34,3 +34,11 @@ class PageTest(RouteTestCase):
 
         self.assertEqual(response.content_type, "text/html")
         self.assertLess(html.index("isolate"), html.index("app.js"))
+
+    async def test_the_converter_never_runs_without_isolation(self):
+        self.host.frontend_html = lambda: "<script src='app.js'></script>"
+
+        response = await self.client.get("/workflow-endpoints/converter")
+
+        self.assertEqual(response.status, 500)
+        self.assertEqual((await response.json())["code"], "converter_unavailable")

@@ -1,8 +1,14 @@
 """The shape of request bodies."""
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 
 from .errors import Refused
+
+
+# JSON has no NaN or infinity, but Python reads and writes them.
+FiniteNumber = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 
 
 class GraphNode(BaseModel):
@@ -19,7 +25,7 @@ class Target(BaseModel):
 
 class Parameter(BaseModel):
     name: str
-    default: int | float | str
+    default: StrictInt | FiniteNumber | StrictStr
     targets: list[Target]
 
 

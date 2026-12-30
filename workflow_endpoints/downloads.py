@@ -109,7 +109,7 @@ class Downloads:
         if await asyncio.to_thread(self._host.find_model, item["directory"], item["name"]):
             return
         target = self._host.model_folder(item["directory"]) / item["name"]
-        # ComfyUI doesn't list files with this ending as models.
+        # Not a model file name, so it doesn't count as installed.
         partial = target.with_name(target.name + ".partial")
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -117,7 +117,11 @@ class Downloads:
                 sha256, expected = await self._receive(item, file)
             if expected and sha256 != expected:
                 raise DownloadFailed("The file's checksum doesn't match the one on Hugging Face. Try again.")
-            await _in_thread(_put_in_place, partial, target)
+            if not await _in_thread(_is_safetensors, partial):
+                raise DownloadFailed("The file is not a valid safetensors file.")
+            # Nothing is awaited from here on, so a cancelled download can't be installed.
+            if not target.exists():  # keep a file the user added meanwhile
+                os.rename(partial, target)
         finally:
             partial.unlink(missing_ok=True)
 
@@ -170,13 +174,6 @@ async def _in_thread(function, *args):
     except asyncio.CancelledError:
         await asyncio.wait([job])
         raise
-
-
-def _put_in_place(partial, target):
-    if not _is_safetensors(partial):
-        raise DownloadFailed("The file is not a valid safetensors file.")
-    if not target.exists():  # keep a file the user added meanwhile
-        os.rename(partial, target)
 
 
 def _is_safetensors(path):

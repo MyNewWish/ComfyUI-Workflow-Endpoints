@@ -1,13 +1,21 @@
 // Turns an editor workflow into the graph ComfyUI runs, using ComfyUI's own
-// frontend in a hidden frame. This is the only module that depends on the
-// frontend's internals.
+// frontend in a hidden frame. Only this module and isolate.js, which runs inside
+// the frame, depend on the frontend's internals.
 
 const START_TIMEOUT = 60_000;
 const CONVERT_TIMEOUT = 30_000;
 
 let frame;
+let last = Promise.resolve();
 
-export async function convert(workflow) {
+/** One at a time, because all conversions share one editor. */
+export function convert(workflow) {
+  const result = last.then(() => convertNow(workflow));
+  last = result.catch(() => {});
+  return result;
+}
+
+async function convertNow(workflow) {
   frame ??= start();
   let comfy;
   try {
@@ -16,6 +24,17 @@ export async function convert(workflow) {
     frame = undefined; // let the next attempt start again
     throw error;
   }
+  try {
+    return await convertIn(comfy, workflow);
+  } catch (error) {
+    // It may still be loading this workflow, which must not end up in the next one.
+    comfy.frameElement?.remove();
+    frame = undefined;
+    throw error;
+  }
+}
+
+async function convertIn(comfy, workflow) {
   // ComfyUI may still be opening its default workflow, which would replace ours.
   for (let attempt = 0; attempt < 3; attempt++) {
     await within(CONVERT_TIMEOUT, comfy.app.loadGraphData(structuredClone(workflow), true, false));

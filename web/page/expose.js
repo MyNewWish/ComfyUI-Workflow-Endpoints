@@ -3,18 +3,6 @@
 import { request } from "./api.js";
 import { convert } from "./converter.js";
 
-const TASKS = [
-  "text-to-image",
-  "image-to-image",
-  "text-to-video",
-  "image-to-video",
-  "video-to-video",
-  "text-to-audio",
-  "audio-to-audio",
-  "to-3d",
-  "to-text",
-];
-
 const $ = (id) => document.getElementById(id);
 const dialog = $("expose");
 
@@ -30,10 +18,10 @@ export async function expose(template, done) {
   try {
     const workflow = await request(`templates/${encodeURIComponent(template.name)}/workflow`);
     const graph = await convert(workflow);
-    const { mapping } = await request("suggestions", { template: template.name, graph });
+    const { mapping, tasks } = await request("suggestions", { template: template.name, graph });
     if (current !== mine) return; // closed, or another template was opened
     Object.assign(mine, { graph, mapping });
-    showMapping();
+    showMapping(tasks);
     say("Check what callers can control, then expose the template.");
   } catch (error) {
     if (current === mine) say(error.message, true);
@@ -45,9 +33,9 @@ function say(text, isError = false) {
   $("expose-status").classList.toggle("error", isError);
 }
 
-function showMapping() {
+function showMapping(tasks) {
   const { graph, mapping } = current;
-  $("task").replaceChildren(...TASKS.map((task) => new Option(task, task, false, task === mapping.task)));
+  $("task").replaceChildren(...tasks.map((task) => new Option(task, task, false, task === mapping.task)));
   $("parameters").replaceChildren(...mapping.parameters.map((parameter) => parameterRow(parameter, graph)));
   $("parameters").closest("table").hidden = !mapping.parameters.length;
   $("no-parameters").hidden = mapping.parameters.length > 0;

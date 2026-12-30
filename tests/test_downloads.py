@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import json
+import threading
+from unittest import mock
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -165,6 +167,28 @@ class DownloadsTest(RouteTestCase):
         await self.download("both")
         await self.until("b.safetensors", "done")
         self.assertEqual(self.files(), ["a.safetensors", "b.safetensors"])
+
+    async def test_cancelling_during_the_last_checks_does_not_install_the_file(self):
+        self.add("one", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        checking, go_on = threading.Event(), threading.Event()
+
+        def slow_check(path):
+            checking.set()
+            return go_on.wait(5)
+
+        with mock.patch("workflow_endpoints.downloads._is_safetensors", slow_check):
+            await self.download("one")
+            await asyncio.to_thread(checking.wait, 5)
+            await self.client.post(f"{ADMIN}/downloads/cancel", json={"directory": "checkpoints", "name": "a.safetensors"})
+            go_on.set()
+            for _ in range(100):
+                if not self.files():
+                    break
+                await asyncio.sleep(0.01)
+
+        self.assertEqual((await self.downloads())["a.safetensors"]["state"], "cancelled")
+        self.assertEqual(self.files(), [])
 
     async def failure(self, content, sha256=None):
         self.add("bad", model("bad.safetensors"))

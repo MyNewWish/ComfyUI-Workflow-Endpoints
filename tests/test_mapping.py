@@ -159,6 +159,19 @@ class FindProblemsTest(unittest.TestCase):
         self.parameter("prompt")["targets"] = [{"node": "4", "input": "steps"}]
         self.assertEqual(self.problems(), [("prompt", "Input steps of node 4 takes integer, not string.")])
 
+    def test_a_list_of_choices_is_not_text(self):
+        graph = text_to_image() | {"70": node("MadeUpModel", "Prompt", value="other.safetensors", file="other.safetensors")}
+        definitions = DEFINITIONS | {"MadeUpModel": {"input": {"required": {"value": [["other.safetensors"], {}]}}}}
+        mapping = suggest(graph, definitions)
+        self.assertEqual(targets(mapping)["prompt"], [("1", "text")])
+
+        mapping["parameters"][0]["targets"] = [{"node": "70", "input": "value"}]
+
+        self.assertEqual(
+            find_problems(graph, definitions, mapping),
+            [{"param": "prompt", "message": "Input value of node 70 takes another kind of value, not string."}],
+        )
+
     def test_a_default_of_the_wrong_type(self):
         self.parameter("steps")["default"] = "many"
         self.assertEqual(self.problems(), [("steps", "The default must be integer.")])

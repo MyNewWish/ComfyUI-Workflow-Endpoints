@@ -118,7 +118,7 @@ A prototype confirmed this on 2026-12-29: all 224 eligible templates converted, 
 
 - Convert through the frame's editor, never a detached graph, which silently drops subgraph contents.
 - Block storage writes inside the frame, so templates don't appear as drafts in the user's ComfyUI tabs.
-- Treat a graph as valid only if ComfyUI reports it valid **and** `node_errors` is empty.
+- Treat a graph as valid only if ComfyUI reports it valid **and** `node_errors` is empty. The one exception is a missing sample input file, which callers replace with their own.
 - Expect an occasional broken template. `video_ltx2_i2v_lora` has a missing link in the installed package; show the error and block Expose.
 
 If a future frontend breaks this, the fallback is a server-side converter. An existing community node, `comfyui-workflow-to-api-converter-endpoint`, is a candidate to review.

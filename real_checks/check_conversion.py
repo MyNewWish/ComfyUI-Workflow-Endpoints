@@ -48,7 +48,8 @@ MAKE_UNSAVED_WORK = """(() => {
 })()"""
 TAB_STATE = """(async () => ({
   graph: JSON.stringify(app.rootGraph.serialize().nodes.map((n) => [n.id, n.type, n.widgets_values])),
-  "local storage": JSON.stringify(Object.entries(localStorage).sort()),
+  // ComfyUI saves drafts again on every reload, which only changes their time.
+  "local storage": JSON.stringify(Object.entries(localStorage).sort()).replace(/updatedAt\\W+\\d+/g, "updatedAt"),
   "session storage": JSON.stringify(Object.entries(sessionStorage).sort()),
   "open tabs": app.extensionManager.workflow.openWorkflows.map((w) => w.path).join(),
   settings: await (await fetch("/api/settings")).text(),
@@ -56,8 +57,8 @@ TAB_STATE = """(async () => ({
 }))()"""
 CONVERT = """(async () => {
   const { convert } = await import("./assets/converter.js");
-  const workflow = await (await fetch(`admin/templates/${NAME}/workflow`)).json();
-  return await convert(workflow);
+  return await Promise.all(NAMES.map(async (name) =>
+    convert(await (await fetch(`admin/templates/${name}/workflow`)).json())));
 })()"""
 
 
@@ -150,6 +151,7 @@ async def check(session, work, comfyui):
     await asyncio.sleep(2)
     await own.run(MAKE_UNSAVED_WORK)
     await asyncio.sleep(3)  # ComfyUI saves drafts after a short delay
+    await reload(own)  # so that only conversions can explain a difference after the next one
     before = await own.run(TAB_STATE)
     if "UNSAVED WORK" not in before["local storage"]:
         raise RuntimeError("The check could not create unsaved work, so it can't tell whether it is kept.")
@@ -157,13 +159,15 @@ async def check(session, work, comfyui):
     page = await open_tab(session, work, f"{SITE}/workflow-endpoints/")
     await page.wait_for("document.querySelector('.card')")
     failed, refused, unmapped = [], [], []
+    graphs = {}
     for number, name in enumerate(templates, 1):
         print(f"\r{number}/{len(templates)}", end="", flush=True)
         try:
-            graph = await page.run(CONVERT.replace("NAME", json.dumps(name)))
+            [graph] = await page.run(CONVERT.replace("NAMES", json.dumps([name])))
         except RuntimeError as error:
             failed.append(f"{name}: {error}")
             continue
+        graphs[name] = graph
         broken = missing_inputs(graph, definitions)
         if broken:
             refused.append(f"{name}: {broken}")
@@ -171,20 +175,39 @@ async def check(session, work, comfyui):
             unmapped.append(name)
     print()
 
+    pair = look_alikes(graphs)
+    if pair and await page.run(CONVERT.replace("NAMES", json.dumps(pair))) != [graphs[name] for name in pair]:
+        failed.append(f"{' and '.join(pair)}: mixed up when converted at the same time")
+
     after = await own.run(TAB_STATE)
     changed = [key for key in before if before[key] != after[key]]
-    await own.send("Page.reload")
-    await asyncio.sleep(2)
-    await own.wait_for(STARTED)
-    await asyncio.sleep(2)
-    if (await own.run(TAB_STATE))["graph"] != before["graph"]:
-        changed.append("graph after a reload")
+    await reload(own)
+    after = await own.run(TAB_STATE)
+    changed += [f"{key} after a reload" for key in before if before[key] != after[key]]
 
     show("Could not be converted", failed)
     show("Changed in the other tab", changed)
     show("Broken templates, which can't be exposed", refused)
     show("No parameters suggested", unmapped)
     return 1 if failed or changed else 0
+
+
+async def reload(tab):
+    await tab.send("Page.reload")
+    await asyncio.sleep(2)
+    await tab.wait_for(STARTED)
+    await asyncio.sleep(3)
+
+
+def look_alikes(graphs):
+    """Two templates with the same nodes but different values, which are the easiest to mix up."""
+    seen = {}
+    for name, graph in graphs.items():
+        nodes = json.dumps({node_id: node["class_type"] for node_id, node in graph.items()}, sort_keys=True)
+        other = seen.setdefault(nodes, name)
+        if graphs[other] != graph:
+            return [other, name]
+    return None
 
 
 def missing_inputs(graph, definitions):

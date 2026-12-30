@@ -10,6 +10,7 @@ from .catalog import LibraryTemplates, search
 from .downloads import HUGGING_FACE, Downloads
 from .endpoints import Endpoints
 from .errors import Refused
+from .mapping import TASKS
 from .requests import DownloadRequest, EndpointRequest, ModelRequest, SuggestionRequest, read
 from .store import Store
 
@@ -40,10 +41,14 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
         return _page_file(name)
 
     @routes.get(PREFIX + "/converter")
+    @_reports_refusals
     async def converter(request):
         """ComfyUI's own page, isolated from the user's tabs. The page hides it in a frame."""
         script = f"<script>{(PAGE / 'isolate.js').read_text(encoding='utf-8')}</script>"
-        html = host.frontend_html().replace("<head>", "<head>" + script, 1)
+        before, head, after = host.frontend_html().partition("<head>")
+        if not head:
+            raise Refused(500, "converter_unavailable", "This version of ComfyUI's page can't be isolated.")
+        html = before + head + script + after
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     @routes.get(PREFIX + "/admin/templates")
@@ -84,7 +89,8 @@ def add_routes(routes, host, hugging_face=HUGGING_FACE):
     @_reports_refusals
     async def suggest_mapping(request):
         body = await read(request, SuggestionRequest)
-        return web.json_response({"mapping": await endpoints.suggest_mapping(body["template"], body["graph"])})
+        mapping = await endpoints.suggest_mapping(body["template"], body["graph"])
+        return web.json_response({"mapping": mapping, "tasks": TASKS})
 
     @routes.get(PREFIX + "/admin/endpoints")
     @_reports_refusals

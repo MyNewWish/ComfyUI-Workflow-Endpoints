@@ -282,15 +282,19 @@ def _definition(graph, definitions, node_id):
     return definitions.get(graph[node_id]["class_type"], {})
 
 
+def input_specs(node, definitions):
+    """The definition of each input of a node: its type, then usually its options."""
+    groups = definitions.get(node["class_type"], {}).get("input", {})
+    return {name: spec for kind in ("required", "optional") for name, spec in groups.get(kind, {}).items()}
+
+
 def _input_spec(graph, definitions, node_id, name):
-    for group in _definition(graph, definitions, node_id).get("input", {}).values():
-        if name in group:
-            return group[name]
-    return [None]
+    return input_specs(graph[node_id], definitions).get(name, [None])
 
 
 def _input_type(graph, definitions, node_id, name):
-    return _input_spec(graph, definitions, node_id, name)[0]
+    kind = _input_spec(graph, definitions, node_id, name)[0]
+    return "COMBO" if isinstance(kind, list) else kind  # older nodes list the choices here
 
 
 def _value(graph, target):

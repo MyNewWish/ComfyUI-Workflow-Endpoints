@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .errors import Refused
-from .mapping import PARAMETERS, find_problems, suggest
+from .mapping import PARAMETERS, find_problems, input_specs, suggest
 from .store import NameTaken
 
 RESERVED_PREFIXES = ("predefined_", "custom_")
@@ -79,7 +79,7 @@ def _with_installed_names(graph, definitions, models):
 
     result = {}
     for node_id, node in graph.items():
-        specs = _input_specs(node, definitions)
+        specs = input_specs(node, definitions)
         inputs = {name: installed(specs.get(name), value) for name, value in node["inputs"].items()}
         result[node_id] = {**node, "inputs": inputs}
     return result
@@ -93,11 +93,6 @@ def _choices(spec):
     return (spec[1].get("options") or []) if len(spec) > 1 else []
 
 
-def _input_specs(node, definitions):
-    groups = definitions.get(node["class_type"], {}).get("input", {})
-    return {name: spec for kind in ("required", "optional") for name, spec in groups.get(kind, {}).items()}
-
-
 def _is_missing_sample(error, graph, definitions):
     """Templates point to sample files that callers replace with their own."""
     node = graph.get(error["node"])
@@ -105,7 +100,7 @@ def _is_missing_sample(error, graph, definitions):
         return False
     uploads = {
         name
-        for name, spec in _input_specs(node, definitions).items()
+        for name, spec in input_specs(node, definitions).items()
         if len(spec) > 1 and any(key.endswith("_upload") and value for key, value in spec[1].items())
     }
     return error["input"] in uploads or bool(uploads and error["type"] == "custom_validation_failed")
