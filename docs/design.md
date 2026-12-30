@@ -33,9 +33,11 @@ Give ComfyUI users a simple way to install and manage official templates, and to
 
 ## 3. Terms
 
-- **Template**: an official workflow from the installed `comfyui-workflow-templates` package.
-- **Custom workflow**: an API-format workflow uploaded by the user.
-- **Endpoint**: a template or custom workflow that has been exposed. It holds a frozen API-format graph and a mapping.
+- **Template**: a workflow that can be exposed. It has one of three sources:
+  - **Library**: an official workflow from the installed `comfyui-workflow-templates` package. Keeps its own name.
+  - **Predefined**: ships with this node, ported from known projects, with a checked mapping. Named `predefined_...`. Uses only built-in nodes.
+  - **Custom**: an API-format workflow uploaded by the user, also called a custom workflow. Named `custom_...`.
+- **Endpoint**: a template that has been exposed. It holds a frozen API-format graph and a mapping.
 - **Mapping**: which node inputs each public parameter writes to, and which nodes produce the results.
 - **Task**: what an endpoint does, such as `text-to-image`.
 - **Job**: one run of an endpoint.
@@ -139,7 +141,9 @@ When a caller leaves out an optional reference, its loader node is removed, alon
 
 An exposed graph is frozen. When the installed template changes, the UI shows "Update available". On re-expose, mappings carry over where nodes still match, and the rest are flagged for review.
 
-## 8. Custom workflows
+## 8. Custom workflows and predefined templates
+
+### Custom workflows
 
 - The default name is `custom_<file name>`, limited to lowercase letters, digits, `_` and `-`.
 - If the name is taken, `_v2`, `_v3` and so on is added. Each is a separate endpoint. Uploading an identical file is reported instead of duplicated.
@@ -149,6 +153,13 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 - Missing nodes or models are listed and block Expose. Users can paste a Hugging Face `.safetensors` link to download a missing model.
 - Custom nodes that are already installed are allowed.
 - Non-safetensors models the user already has are allowed with a warning, because such files can run code when loaded.
+
+### Predefined templates
+
+- Stored in this repo as data: graph, mapping, model list, task, source project, licence and credits.
+- They need no browser conversion. Otherwise they behave like library templates.
+- Only built-in nodes and Hugging Face `.safetensors` models are allowed.
+- They are ported from the neighbouring projects in issue #15.
 
 ## 9. Shared interface
 
@@ -258,7 +269,7 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 | 0. Prototype (done) | Browser conversion | Converted graphs run in ComfyUI for templates with and without subgraphs |
 | 1. Core | Template list, GPU check, downloads, Expose, REST API, Test tab | Five templates work end to end: text-to-image, image edit, image-to-video, music and 3D |
 | 2. AI access | MCP, AI guides, History with regenerate | Claude and Codex can each complete a job using only the guide or MCP |
-| 3. Breadth | Custom workflows, remaining official templates | An uploaded workflow with an installed custom node works end to end |
+| 3. Breadth | Custom workflows, predefined templates, remaining official templates | An uploaded workflow with an installed custom node works end to end |
 
 Job records are stored from stage 1; the History tab arrives in stage 2.
 
