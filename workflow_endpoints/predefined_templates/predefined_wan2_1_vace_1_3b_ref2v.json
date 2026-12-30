@@ -1,0 +1,352 @@
+{
+ "title": "Wan 2.1 VACE 1.3B: Reference to Video",
+ "description": "Makes a new clip with the person or thing from a reference picture, which should have a plain background. Runs on GPUs with about 8 GB. Describe the whole scene, including the subject.",
+ "category": "Video",
+ "project": "NVAI-open",
+ "licence": "MIT",
+ "credits": [
+  "Based on the ComfyUI template video_wan_vace_14B_ref2v by Comfy Org, MIT",
+  "Wan 2.1 models by Wan-AI, Apache-2.0"
+ ],
+ "models": [
+  {
+   "name": "wan2.1_vace_1.3B_fp16.safetensors",
+   "directory": "diffusion_models",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/diffusion_models/wan2.1_vace_1.3B_fp16.safetensors"
+  },
+  {
+   "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+   "directory": "text_encoders",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+  },
+  {
+   "name": "wan_2.1_vae.safetensors",
+   "directory": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/vae/wan_2.1_vae.safetensors"
+  }
+ ],
+ "mapping": {
+  "task": "image-to-video",
+  "parameters": [
+   {
+    "name": "prompt",
+    "kind": "prompt",
+    "default": "The subject of the picture in a sunny garden, the camera moves slowly closer.",
+    "targets": [
+     {
+      "node": "4",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "negative_prompt",
+    "kind": "negative_prompt",
+    "default": "blurry, low quality, static, jpeg artifacts, watermark, text, distorted, deformed, ugly, oversaturated, jittery motion",
+    "targets": [
+     {
+      "node": "5",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "kind": "width",
+    "default": 832,
+    "minimum": 256,
+    "maximum": 1280,
+    "targets": [
+     {
+      "node": "7",
+      "input": "width"
+     }
+    ]
+   },
+   {
+    "name": "height",
+    "kind": "height",
+    "default": 480,
+    "minimum": 256,
+    "maximum": 1280,
+    "targets": [
+     {
+      "node": "7",
+      "input": "height"
+     }
+    ]
+   },
+   {
+    "name": "duration",
+    "kind": "duration",
+    "default": 2,
+    "minimum": 1,
+    "maximum": 5,
+    "targets": [
+     {
+      "node": "7",
+      "input": "length",
+      "convert": {
+       "to": "frames",
+       "fps": 16,
+       "step": 4,
+       "offset": 1
+      }
+     }
+    ]
+   },
+   {
+    "name": "seed",
+    "kind": "seed",
+    "default": 0,
+    "minimum": 0,
+    "maximum": 9007199254740991,
+    "targets": [
+     {
+      "node": "8",
+      "input": "seed"
+     }
+    ]
+   },
+   {
+    "name": "steps",
+    "kind": "steps",
+    "default": 30,
+    "minimum": 1,
+    "maximum": 50,
+    "targets": [
+     {
+      "node": "8",
+      "input": "steps"
+     }
+    ]
+   },
+   {
+    "name": "cfg",
+    "kind": "cfg",
+    "default": 6.0,
+    "minimum": 1,
+    "maximum": 10,
+    "targets": [
+     {
+      "node": "8",
+      "input": "cfg"
+     }
+    ]
+   },
+   {
+    "name": "images",
+    "kind": "images",
+    "default": null,
+    "minimum": 1,
+    "targets": [
+     {
+      "node": "12",
+      "input": "image"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   "11"
+  ]
+ },
+ "graph": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "wan2.1_vace_1.3B_fp16.safetensors",
+    "weight_dtype": "default"
+   },
+   "_meta": {
+    "title": "Load Diffusion Model"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "type": "wan"
+   },
+   "_meta": {
+    "title": "Load Text Encoder"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "wan_2.1_vae.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "4": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "text": "The subject of the picture in a sunny garden, the camera moves slowly closer.",
+    "clip": [
+     "2",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Prompt"
+   }
+  },
+  "5": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "text": "blurry, low quality, static, jpeg artifacts, watermark, text, distorted, deformed, ugly, oversaturated, jittery motion",
+    "clip": [
+     "2",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Negative Prompt"
+   }
+  },
+  "6": {
+   "class_type": "ModelSamplingSD3",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "shift": 8.0
+   },
+   "_meta": {
+    "title": "Model Sampling"
+   }
+  },
+  "12": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "example.png"
+   },
+   "_meta": {
+    "title": "Reference Image"
+   }
+  },
+  "7": {
+   "class_type": "WanVaceToVideo",
+   "inputs": {
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "5",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "width": 832,
+    "height": 480,
+    "length": 33,
+    "batch_size": 1,
+    "strength": 1.0,
+    "reference_image": [
+     "12",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Reference to Video"
+   }
+  },
+  "8": {
+   "class_type": "KSampler",
+   "inputs": {
+    "seed": 0,
+    "steps": 30,
+    "cfg": 6.0,
+    "sampler_name": "uni_pc",
+    "scheduler": "simple",
+    "denoise": 1.0,
+    "model": [
+     "6",
+     0
+    ],
+    "positive": [
+     "7",
+     0
+    ],
+    "negative": [
+     "7",
+     1
+    ],
+    "latent_image": [
+     "7",
+     2
+    ]
+   },
+   "_meta": {
+    "title": "KSampler"
+   }
+  },
+  "13": {
+   "class_type": "TrimVideoLatent",
+   "inputs": {
+    "samples": [
+     "8",
+     0
+    ],
+    "trim_amount": [
+     "7",
+     3
+    ]
+   },
+   "_meta": {
+    "title": "Remove Reference Frames"
+   }
+  },
+  "9": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "13",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "VAE Decode"
+   }
+  },
+  "10": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "9",
+     0
+    ],
+    "fps": 16.0
+   },
+   "_meta": {
+    "title": "Create Video"
+   }
+  },
+  "11": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "10",
+     0
+    ],
+    "filename_prefix": "video/predefined_wan2_1_vace_1_3b_ref2v",
+    "format": "auto",
+    "codec": "auto"
+   },
+   "_meta": {
+    "title": "Save Video"
+   }
+  }
+ }
+}

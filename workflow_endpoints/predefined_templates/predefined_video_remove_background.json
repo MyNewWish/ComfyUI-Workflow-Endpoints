@@ -1,0 +1,277 @@
+{
+ "title": "Remove Background from Video: BiRefNet",
+ "description": "Cuts the subject out of every frame. Gives two clips: the subject on a plain colour with the original sound, and a black and white matte for video editors. The colour is a number: 45376 is green, 18175 blue, 16777215 white and 0 black.",
+ "category": "Video Tools",
+ "project": "iv-studio",
+ "licence": "MIT",
+ "credits": [
+  "Based on the ComfyUI template utility_birefnet_remove_background by Comfy Org, MIT",
+  "BiRefNet model by Peng Zheng and others, MIT"
+ ],
+ "models": [
+  {
+   "name": "birefnet.safetensors",
+   "directory": "background_removal",
+   "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/884af709e9b795d89dafbf97f29c8d6a2386f5c6/background_removal/birefnet.safetensors"
+  }
+ ],
+ "mapping": {
+  "task": "video-to-video",
+  "parameters": [
+   {
+    "name": "duration",
+    "kind": "duration",
+    "default": 10.0,
+    "minimum": 1,
+    "maximum": 20,
+    "targets": [
+     {
+      "node": "2",
+      "input": "duration"
+     }
+    ]
+   },
+   {
+    "name": "background_color",
+    "kind": null,
+    "default": 45376,
+    "minimum": 0,
+    "maximum": 16777215,
+    "targets": [
+     {
+      "node": "8",
+      "input": "color"
+     }
+    ]
+   },
+   {
+    "name": "videos",
+    "kind": "videos",
+    "default": null,
+    "minimum": 1,
+    "targets": [
+     {
+      "node": "1",
+      "input": "file"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   "11",
+   "14"
+  ]
+ },
+ "graph": {
+  "1": {
+   "class_type": "LoadVideo",
+   "inputs": {
+    "file": "example.mp4"
+   },
+   "_meta": {
+    "title": "Clip"
+   }
+  },
+  "2": {
+   "class_type": "Video Slice",
+   "inputs": {
+    "video": [
+     "1",
+     0
+    ],
+    "start_time": 0.0,
+    "duration": 10.0,
+    "strict_duration": false
+   },
+   "_meta": {
+    "title": "First 10 s"
+   }
+  },
+  "3": {
+   "class_type": "GetVideoComponents",
+   "inputs": {
+    "video": [
+     "2",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Frames, sound, fps"
+   }
+  },
+  "4": {
+   "class_type": "ImageScaleToTotalPixels",
+   "inputs": {
+    "image": [
+     "3",
+     0
+    ],
+    "upscale_method": "area",
+    "megapixels": 0.9,
+    "resolution_steps": 2
+   },
+   "_meta": {
+    "title": "Frames at 0.9 MP"
+   }
+  },
+  "5": {
+   "class_type": "LoadBackgroundRemovalModel",
+   "inputs": {
+    "bg_removal_name": "birefnet.safetensors"
+   },
+   "_meta": {
+    "title": "Load Background Removal Model"
+   }
+  },
+  "6": {
+   "class_type": "RemoveBackground",
+   "inputs": {
+    "image": [
+     "4",
+     0
+    ],
+    "bg_removal_model": [
+     "5",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Subject mask per frame"
+   }
+  },
+  "7": {
+   "class_type": "GetImageSize",
+   "inputs": {
+    "image": [
+     "4",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Size"
+   }
+  },
+  "8": {
+   "class_type": "EmptyImage",
+   "inputs": {
+    "width": [
+     "7",
+     0
+    ],
+    "height": [
+     "7",
+     1
+    ],
+    "batch_size": [
+     "7",
+     2
+    ],
+    "color": 45376
+   },
+   "_meta": {
+    "title": "Background color"
+   }
+  },
+  "9": {
+   "class_type": "ImageCompositeMasked",
+   "inputs": {
+    "destination": [
+     "8",
+     0
+    ],
+    "source": [
+     "4",
+     0
+    ],
+    "x": 0,
+    "y": 0,
+    "resize_source": false,
+    "mask": [
+     "6",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Subject over the color"
+   }
+  },
+  "10": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "9",
+     0
+    ],
+    "fps": [
+     "3",
+     2
+    ],
+    "audio": [
+     "3",
+     1
+    ]
+   },
+   "_meta": {
+    "title": "Cutout video"
+   }
+  },
+  "11": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "10",
+     0
+    ],
+    "format": "auto",
+    "format.codec": "auto",
+    "filename_prefix": "video/predefined_video_remove_background"
+   },
+   "_meta": {
+    "title": "Save cutout"
+   }
+  },
+  "12": {
+   "class_type": "MaskToImage",
+   "inputs": {
+    "mask": [
+     "6",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Matte"
+   }
+  },
+  "13": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "12",
+     0
+    ],
+    "fps": [
+     "3",
+     2
+    ]
+   },
+   "_meta": {
+    "title": "Matte video"
+   }
+  },
+  "14": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "13",
+     0
+    ],
+    "format": "auto",
+    "format.codec": "auto",
+    "filename_prefix": "video/predefined_video_remove_background"
+   },
+   "_meta": {
+    "title": "Save matte"
+   }
+  }
+ }
+}

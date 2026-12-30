@@ -1,0 +1,296 @@
+{
+ "title": "FLUX.2 [Klein] 9B Distilled: Text to Image",
+ "description": "Makes a picture in 4 steps, with more detail than the 4B model. Describe the whole picture in plain sentences, with the subject first. For non-commercial use only. Accept the licence on Hugging Face and set HF_TOKEN to download it.",
+ "category": "Image",
+ "project": "comfy-gateway",
+ "licence": "MIT",
+ "credits": [
+  "Based on the ComfyUI template image_flux2_text_to_image_9b by Comfy Org, MIT",
+  "Adapted by iv-studio, Infinite Variance, MIT",
+  "FLUX.2 Klein 9B model by Black Forest Labs, FLUX Non-Commercial License"
+ ],
+ "models": [
+  {
+   "name": "flux-2-klein-9b-fp8.safetensors",
+   "directory": "diffusion_models",
+   "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-9b-fp8/resolve/902d9d510b51533e07729f19211414a3648b77d2/flux-2-klein-9b-fp8.safetensors"
+  },
+  {
+   "name": "qwen_3_8b_fp8mixed.safetensors",
+   "directory": "text_encoders",
+   "url": "https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/resolve/1138ce884c8e977cdacacbe779784fec4426bb3f/split_files/text_encoders/qwen_3_8b_fp8mixed.safetensors"
+  },
+  {
+   "name": "flux2-vae.safetensors",
+   "directory": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/resolve/1138ce884c8e977cdacacbe779784fec4426bb3f/split_files/vae/flux2-vae.safetensors"
+  }
+ ],
+ "mapping": {
+  "task": "text-to-image",
+  "parameters": [
+   {
+    "name": "prompt",
+    "kind": "prompt",
+    "default": "a red fox in a snowy forest",
+    "targets": [
+     {
+      "node": "4",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "kind": "width",
+    "default": 1024,
+    "minimum": 256,
+    "maximum": 2048,
+    "targets": [
+     {
+      "node": "10",
+      "input": "width"
+     },
+     {
+      "node": "9",
+      "input": "width"
+     }
+    ]
+   },
+   {
+    "name": "height",
+    "kind": "height",
+    "default": 1024,
+    "minimum": 256,
+    "maximum": 2048,
+    "targets": [
+     {
+      "node": "10",
+      "input": "height"
+     },
+     {
+      "node": "9",
+      "input": "height"
+     }
+    ]
+   },
+   {
+    "name": "seed",
+    "kind": "seed",
+    "default": 42,
+    "minimum": 0,
+    "maximum": 9007199254740991,
+    "targets": [
+     {
+      "node": "7",
+      "input": "noise_seed"
+     }
+    ]
+   },
+   {
+    "name": "steps",
+    "kind": "steps",
+    "default": 4,
+    "minimum": 1,
+    "maximum": 50,
+    "targets": [
+     {
+      "node": "9",
+      "input": "steps"
+     }
+    ]
+   },
+   {
+    "name": "batch_size",
+    "kind": null,
+    "default": 1,
+    "minimum": 1,
+    "maximum": 4,
+    "targets": [
+     {
+      "node": "10",
+      "input": "batch_size"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   "13"
+  ]
+ },
+ "graph": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "flux-2-klein-9b-fp8.safetensors",
+    "weight_dtype": "default"
+   },
+   "_meta": {
+    "title": "Load Diffusion Model"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen_3_8b_fp8mixed.safetensors",
+    "type": "flux2",
+    "device": "default"
+   },
+   "_meta": {
+    "title": "Load Text Encoder"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "flux2-vae.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "4": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "text": "a red fox in a snowy forest"
+   },
+   "_meta": {
+    "title": "Prompt"
+   }
+  },
+  "5": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Empty Negative"
+   }
+  },
+  "6": {
+   "class_type": "CFGGuider",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "5",
+     0
+    ],
+    "cfg": 1
+   },
+   "_meta": {
+    "title": "CFG Guider"
+   }
+  },
+  "7": {
+   "class_type": "RandomNoise",
+   "inputs": {
+    "noise_seed": 42
+   },
+   "_meta": {
+    "title": "Noise"
+   }
+  },
+  "8": {
+   "class_type": "KSamplerSelect",
+   "inputs": {
+    "sampler_name": "euler"
+   },
+   "_meta": {
+    "title": "Sampler"
+   }
+  },
+  "9": {
+   "class_type": "Flux2Scheduler",
+   "inputs": {
+    "steps": 4,
+    "width": 1024,
+    "height": 1024
+   },
+   "_meta": {
+    "title": "Scheduler"
+   }
+  },
+  "10": {
+   "class_type": "EmptyFlux2LatentImage",
+   "inputs": {
+    "width": 1024,
+    "height": 1024,
+    "batch_size": 1
+   },
+   "_meta": {
+    "title": "Empty Latent"
+   }
+  },
+  "11": {
+   "class_type": "SamplerCustomAdvanced",
+   "inputs": {
+    "noise": [
+     "7",
+     0
+    ],
+    "guider": [
+     "6",
+     0
+    ],
+    "sampler": [
+     "8",
+     0
+    ],
+    "sigmas": [
+     "9",
+     0
+    ],
+    "latent_image": [
+     "10",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Sample"
+   }
+  },
+  "12": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "11",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "VAE Decode"
+   }
+  },
+  "13": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "12",
+     0
+    ],
+    "filename_prefix": "predefined_flux2_klein_9b_t2i"
+   },
+   "_meta": {
+    "title": "Save Image"
+   }
+  }
+ }
+}

@@ -1,0 +1,295 @@
+{
+ "title": "FLUX.2 [Klein] 4B Distilled: Text to Image",
+ "description": "Makes a picture in 4 steps. Describe the whole picture in plain sentences: subject, action, setting, light and style. There is no negative prompt. Fits mid-range GPUs.",
+ "category": "Image",
+ "project": "comfy-gateway",
+ "licence": "MIT",
+ "credits": [
+  "Based on the ComfyUI template image_flux2_klein_text_to_image by Comfy Org, MIT",
+  "FLUX.2 Klein 4B model by Black Forest Labs, Apache-2.0"
+ ],
+ "models": [
+  {
+   "name": "flux-2-klein-4b.safetensors",
+   "directory": "diffusion_models",
+   "url": "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/diffusion_models/flux-2-klein-4b.safetensors"
+  },
+  {
+   "name": "qwen_3_4b.safetensors",
+   "directory": "text_encoders",
+   "url": "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/text_encoders/qwen_3_4b.safetensors"
+  },
+  {
+   "name": "flux2-vae.safetensors",
+   "directory": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/resolve/1138ce884c8e977cdacacbe779784fec4426bb3f/split_files/vae/flux2-vae.safetensors"
+  }
+ ],
+ "mapping": {
+  "task": "text-to-image",
+  "parameters": [
+   {
+    "name": "prompt",
+    "kind": "prompt",
+    "default": "A hedgehog wearing a tiny party hat surrounded by confetti, flash photography",
+    "targets": [
+     {
+      "node": "4",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "kind": "width",
+    "default": 1024,
+    "minimum": 256,
+    "maximum": 2048,
+    "targets": [
+     {
+      "node": "9",
+      "input": "width"
+     },
+     {
+      "node": "8",
+      "input": "width"
+     }
+    ]
+   },
+   {
+    "name": "height",
+    "kind": "height",
+    "default": 1024,
+    "minimum": 256,
+    "maximum": 2048,
+    "targets": [
+     {
+      "node": "9",
+      "input": "height"
+     },
+     {
+      "node": "8",
+      "input": "height"
+     }
+    ]
+   },
+   {
+    "name": "seed",
+    "kind": "seed",
+    "default": 0,
+    "minimum": 0,
+    "maximum": 9007199254740991,
+    "targets": [
+     {
+      "node": "10",
+      "input": "noise_seed"
+     }
+    ]
+   },
+   {
+    "name": "steps",
+    "kind": "steps",
+    "default": 4,
+    "minimum": 1,
+    "maximum": 50,
+    "targets": [
+     {
+      "node": "8",
+      "input": "steps"
+     }
+    ]
+   },
+   {
+    "name": "batch_size",
+    "kind": null,
+    "default": 1,
+    "minimum": 1,
+    "maximum": 4,
+    "targets": [
+     {
+      "node": "9",
+      "input": "batch_size"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   "13"
+  ]
+ },
+ "graph": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "flux-2-klein-4b.safetensors",
+    "weight_dtype": "default"
+   },
+   "_meta": {
+    "title": "Load Diffusion Model"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen_3_4b.safetensors",
+    "type": "flux2",
+    "device": "default"
+   },
+   "_meta": {
+    "title": "Load Text Encoder"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "flux2-vae.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "4": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "text": "A hedgehog wearing a tiny party hat surrounded by confetti, flash photography",
+    "clip": [
+     "2",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Prompt"
+   }
+  },
+  "5": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Empty Negative"
+   }
+  },
+  "6": {
+   "class_type": "CFGGuider",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "5",
+     0
+    ],
+    "cfg": 1.0
+   },
+   "_meta": {
+    "title": "CFG Guider"
+   }
+  },
+  "7": {
+   "class_type": "KSamplerSelect",
+   "inputs": {
+    "sampler_name": "euler"
+   },
+   "_meta": {
+    "title": "Sampler"
+   }
+  },
+  "8": {
+   "class_type": "Flux2Scheduler",
+   "inputs": {
+    "steps": 4,
+    "width": 1024,
+    "height": 1024
+   },
+   "_meta": {
+    "title": "Scheduler"
+   }
+  },
+  "9": {
+   "class_type": "EmptyFlux2LatentImage",
+   "inputs": {
+    "width": 1024,
+    "height": 1024,
+    "batch_size": 1
+   },
+   "_meta": {
+    "title": "Empty Latent"
+   }
+  },
+  "10": {
+   "class_type": "RandomNoise",
+   "inputs": {
+    "noise_seed": 0
+   },
+   "_meta": {
+    "title": "Noise"
+   }
+  },
+  "11": {
+   "class_type": "SamplerCustomAdvanced",
+   "inputs": {
+    "noise": [
+     "10",
+     0
+    ],
+    "guider": [
+     "6",
+     0
+    ],
+    "sampler": [
+     "7",
+     0
+    ],
+    "sigmas": [
+     "8",
+     0
+    ],
+    "latent_image": [
+     "9",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "Sample"
+   }
+  },
+  "12": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "11",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "VAE Decode"
+   }
+  },
+  "13": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "12",
+     0
+    ],
+    "filename_prefix": "predefined_flux2_klein_4b_t2i"
+   },
+   "_meta": {
+    "title": "Save Image"
+   }
+  }
+ }
+}

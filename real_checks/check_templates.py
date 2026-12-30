@@ -1,13 +1,15 @@
-"""Take six templates from install to a result, in a real ComfyUI and browser.
+"""Take five templates from install to a result, in a real ComfyUI and browser.
 
 Not part of the normal tests. Run it with ComfyUI's Python, from any folder:
 
-    python real_checks/check_templates.py PATH_TO_COMFYUI [--chrome PATH] [--save FOLDER] [--only NAME ...]
+    python real_checks/check_templates.py PATH_TO_COMFYUI [--chrome PATH] [--save FOLDER] [--only NAME ...] [--predefined]
 
 It starts its own ComfyUI on port 8199, without other custom nodes and with
 temporary user, input, output and temp folders. No package is installed.
-Missing models ARE downloaded, up to about 105 GB in all, into the model folders
-of the ComfyUI you name, and stay there.
+Missing models ARE downloaded, up to about 85 GB in all, into the model folders
+of the ComfyUI you name, and stay there. With --predefined it checks the
+templates that ship with this node instead, which need up to about 190 GB and,
+for some, HF_TOKEN.
 
 Each template is downloaded and exposed through the page with the mapping it
 suggests, then run through the REST API. The first one draws a tall blue vase,
@@ -21,7 +23,8 @@ import json
 from pathlib import Path
 
 import aiohttp
-from harness import NODE, SITE, open_tab, run, show
+import av
+from harness import NODE, REPO, SITE, open_tab, run, show
 from judging import (
     Wrong,
     describe_blue_vase,
@@ -32,6 +35,10 @@ from judging import (
     expect,
     open_picture,
 )
+from PIL import Image
+from predefined_cases import PREDEFINED
+
+SHIPPED = REPO / "workflow_endpoints" / "predefined_templates"
 
 FIRST = "image_z_image_turbo"
 
@@ -65,6 +72,7 @@ TEMPLATES = {
             "cfg": ["75:63.cfg"],
             "images": ["76.image"],
         },
+        "files": {"images": ["blue"]},
         "send": {"prompt": "Change the colour of the vase to bright red. Keep its shape, its position and the white background."},
         "describe": describe_red_vase,
     },
@@ -76,22 +84,8 @@ TEMPLATES = {
             "seed": ["105:15.noise_seed"],
             "images": ["114.image"],
         },
+        "files": {"images": ["blue"]},
         "send": {"prompt": "The vase from <Picture 1> stands still while the camera slowly moves closer.", "duration": 2},
-        "describe": describe_video,
-    },
-    "predefined_wan2_2_5b_i2v": {
-        "task": "image-to-video",
-        "mapping": {
-            "prompt": ["6.text"],
-            "negative_prompt": ["7.text"],
-            "width": ["8.width"],
-            "height": ["8.height"],
-            "duration": ["8.length"],
-            "seed": ["9.seed"],
-            "steps": ["9.steps"],
-            "images": ["5.image"],
-        },
-        "send": {"prompt": "The blue vase stands still while the camera slowly moves closer.", "duration": 2, "width": 704, "height": 704},
         "describe": describe_video,
     },
     "audio_ace_step_1_5_checkpoint": {
@@ -115,14 +109,47 @@ TEMPLATES = {
             "cfg": ["19:7.cfg"],
             "images": ["2.image"],
         },
+        "files": {"images": ["blue"]},
         "send": {},
         "describe": describe_vase_model,
     },
 }
 
 
+def in_red(image):
+    red, green, blue = image.split()
+    return Image.merge("RGB", (blue, green, red))
+
+
+def to_clip(image):
+    """One second in which the picture stands still."""
+    file = io.BytesIO()
+    with av.open(file, "w", format="mp4") as video:
+        stream = video.add_stream("h264", rate=24)
+        stream.width, stream.height, stream.pix_fmt = *image.size, "yuv420p"
+        for _ in range(24):
+            video.mux(stream.encode(av.VideoFrame.from_image(image)))
+        video.mux(stream.encode(None))
+    return file.getvalue()
+
+
+def to_png(image):
+    file = io.BytesIO()
+    image.save(file, "PNG")
+    return file.getvalue()
+
+
+# Each makes the content and the name of a file to send, from the picture of the blue vase.
+FILES = {
+    "blue": lambda image: (to_png(image), "blue.png"),
+    "red": lambda image: (to_png(in_red(image)), "red.png"),
+    "clip": lambda image: (to_clip(image), "clip.mp4"),
+}
+
+
 async def check(session, work, installed, options):
-    chosen = [name for name in TEMPLATES if not options.only or name in options.only or name == FIRST]
+    cases = {FIRST: TEMPLATES[FIRST], **PREDEFINED} if options.predefined else TEMPLATES
+    chosen = [name for name in cases if not options.only or name in options.only or name == FIRST]
     gone = [name for name in chosen if name not in installed]
     results, wrong, reference = [], [], None
     for name in chosen:
@@ -130,7 +157,7 @@ async def check(session, work, installed, options):
             continue
         print(f"\n{name}")
         try:
-            description, content = await check_one(session, work, name, reference, options.save)
+            description, content = await check_one(session, work, name, cases[name], reference, options.save)
         except Exception as error:  # the other templates are still worth checking
             problem = str(error) if isinstance(error, Wrong) else repr(error)
             wrong.append(f"{name}: {problem}")
@@ -146,26 +173,29 @@ async def check(session, work, installed, options):
     return 1 if wrong or gone else 0
 
 
-async def check_one(session, work, name, reference, folder):
+async def check_one(session, work, name, expected, reference, folder):
     """Installs, exposes and runs a template. Returns a description and the result."""
-    expected = TEMPLATES[name]
     page = await open_tab(session, work, f"{NODE}/")
     await page.wait_for("document.querySelector('.card')")
     fit = await install(session, page, name)
-    await expose(session, page, name, expected)
-    values = {"seed": 1, **expected["send"]}
-    if "images" in expected["mapping"]:
+    page = await open_tab(session, work, f"{NODE}/")  # the browser drops tabs that are idle during a long download
+    mapping = await expose(session, page, name, expected)
+    values = {**({"seed": 1} if "seed" in mapping else {}), **expected["send"]}
+    for parameter, files in expected.get("files", {}).items():
         expect(reference is not None, "has no reference, because the first template failed")
-        values["images"] = [{"file_id": await upload(session, to_png(reference))}]
-    job, content, filename = await generate(session, name, values)
+        values[parameter] = [{"file_id": await upload(session, *FILES[file](reference))} for file in files]
+    job, results = await generate(session, name, values)
     if folder:
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{name}{Path(filename).suffix}").write_bytes(content)
-    description = expected["describe"](content, reference)
+        for number, (content, filename) in enumerate(results, 1):
+            (folder / f"{name}_{number}{Path(filename).suffix}").write_bytes(content)
+    expect(len(results) == expected.get("results", 1), f"gave {len(results)} results")
+    contents = [content for content, filename in results]
+    description = expected["describe"](*contents, reference)
     level = (await find_template(session, name))["fit"]["level"]
     expect(level == "works", f"has level {level} after running")
     size = f"{fit['largest']['bytes'] / 1e9:.1f} GB"
-    return f"GPU level {fit['level']} ({size}), ran {job['run_seconds']:.0f} s. {description}", content
+    return f"GPU level {fit['level']} ({size}), ran {job['run_seconds']:.0f} s. {description}", contents[0]
 
 
 async def install(session, page, name):
@@ -183,7 +213,7 @@ async def install(session, page, name):
 
 
 async def expose(session, page, name, expected):
-    """Accepts the mapping the page suggests, and compares it with the expected one."""
+    """Accepts the mapping the page suggests, and compares it with the expected one. Returns the inputs by parameter."""
     await click(page, name, "Expose")
     await page.wait_for("!document.getElementById('confirm').disabled || document.querySelector('#expose-status.error')")
     await page.run("document.getElementById('confirm').click()")
@@ -191,9 +221,17 @@ async def expose(session, page, name, expected):
     problem = await page.run("document.querySelector('#expose-status.error')?.textContent")
     expect(not problem, f"could not be exposed. {problem}")
     mapping = (await call(session, "GET", f"admin/endpoints/{name}"))["mapping"]
-    found = {p["name"]: [f"{t['node']}.{t['input']}" for t in p["targets"]] for p in mapping["parameters"]}
+    if name in PREDEFINED:
+        shipped = json.loads((SHIPPED / f"{name}.json").read_text(encoding="utf-8"))["mapping"]
+        expected = {"task": shipped["task"], "mapping": inputs_by_parameter(shipped)}
+    found = inputs_by_parameter(mapping)
     expect(mapping["task"] == expected["task"], f"was suggested as {mapping['task']}")
     expect(found == expected["mapping"], f"has another mapping than expected: {found}")
+    return found
+
+
+def inputs_by_parameter(mapping):
+    return {p["name"]: [f"{t['node']}.{t['input']}" for t in p["targets"]] for p in mapping["parameters"]}
 
 
 async def click(page, name, text):
@@ -206,21 +244,23 @@ async def click(page, name, text):
 
 
 async def generate(session, name, values):
-    """The finished job, and the content and name of its only result."""
+    """The finished job, and the content and name of each result."""
     job = await call(session, "POST", f"v1/templates/{name}/jobs?wait=300", json=values)
     while job["status"] in ("queued", "running"):
-        job = await call(session, "GET", f"v1/jobs/{job['id']}?wait=300")
+        await asyncio.sleep(2)
+        job = await call(session, "GET", f"v1/jobs/{job['id']}")
     expect(job["status"] == "succeeded", f"ended as {job['status']}: {(job['error'] or {}).get('message')}")
-    expect(len(job["outputs"]) == 1, f"gave {len(job['outputs'])} results")
-    [output] = job["outputs"]
-    async with session.get(SITE + output["url"]) as response:
-        response.raise_for_status()
-        return job, await response.read(), output["filename"]
+    results = []
+    for output in job["outputs"]:
+        async with session.get(SITE + output["url"]) as response:
+            response.raise_for_status()
+            results.append((await response.read(), output["filename"]))
+    return job, results
 
 
-async def upload(session, content):
+async def upload(session, content, filename):
     form = aiohttp.FormData()
-    form.add_field("file", content, filename="reference.png")
+    form.add_field("file", content, filename=filename)
     return (await call(session, "POST", "v1/files", data=form))["id"]
 
 
@@ -235,15 +275,10 @@ async def call(session, method, path, **options):
         return answer
 
 
-def to_png(image):
-    file = io.BytesIO()
-    image.save(file, "PNG")
-    return file.getvalue()
-
-
 def add_options(parser):
     parser.add_argument("--save", type=Path, metavar="FOLDER", help="keep the results here")
-    parser.add_argument("--only", nargs="+", choices=TEMPLATES, metavar="NAME", help="skip the others, except the first")
+    parser.add_argument("--only", nargs="+", choices=[*TEMPLATES, *PREDEFINED], metavar="NAME", help="skip the others, except the first")
+    parser.add_argument("--predefined", action="store_true", help="check the templates that ship with this node")
 
 
 if __name__ == "__main__":

@@ -58,11 +58,16 @@ class TemplatesTest(RouteTestCase):
     async def test_lists_only_open_source_templates_without_custom_nodes(self):
         self.host.add_template("open")
         self.host.add_template("closed", openSource=False)
-        self.host.add_template("unstated", openSource=None)
         self.host.add_template("api_paid")
         self.host.add_template("needs_nodes", requiresCustomNodes=["some-node-pack"])
 
         self.assertEqual(await self.names(), ["open"])
+
+    async def test_lists_older_templates_that_do_not_say_whether_they_are_open_source(self):
+        self.host.add_template("unstated", openSource=None)
+        self.host.add_template("api_unstated", openSource=None)
+
+        self.assertEqual(await self.names(), ["unstated"])
 
     async def test_unknown_size_and_missing_thumbnail_are_null(self):
         self.host.add_template("no_size", node(1, models=[model("a.safetensors")]))

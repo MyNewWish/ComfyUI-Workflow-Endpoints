@@ -127,6 +127,8 @@ def find_faults(name, template):
         problem = file_problem(model["name"], model["url"])
         if problem or not is_safe_name(model["name"]):
             faults.append(f"{model['name']} must be the plain name of a .safetensors file on Hugging Face. {problem or ''}")
+        if "/" in model["directory"]:
+            faults.append(f"{model['directory']} is not the name of a model folder, such as checkpoints.")
     values = [value for node in template["graph"].values() for value in _texts(node["inputs"])]
     files = {value for value in values if _MODEL_FILE.fullmatch(value)}
     faults += [f"{file} is not in the model list." for file in sorted(files - listed)]

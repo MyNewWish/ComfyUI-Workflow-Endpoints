@@ -46,8 +46,9 @@ Give ComfyUI users a simple way to install and manage official templates, and to
 
 Checked on 2026-12-29 against ComfyUI 0.47.0 with templates package 0.11.126, except where noted.
 
-- The live template index lists 903 templates. About 239 are open source, local and need no custom nodes.
+- The live template index lists 903 templates. About 239 are marked as open source, local and need no custom nodes.
 - 224 such templates are in the installed package. 219 of them declare models, and every declared model is a `.safetensors` file on Hugging Face. Only 3 templates include a hash.
+- Another 51 local templates in the package, mostly older ones, don't say whether they are open source. All of them use only built-in nodes and `.safetensors` files on Hugging Face, so they are listed too: 275 in all. Checked on 2026-12-30: all 275 convert. The counts below are for the 224.
 - Templates are stored as editor graphs, and 180 of the 224 use subgraphs. ComfyUI's `/prompt` needs API format. No converter was found in the ComfyUI server; the frontend does this conversion.
 - The live index gives input and output node IDs for many templates, but 96 of the 239 list no outputs.
 - 33 of the 224 have several media output nodes, and 59 have no standard text-encoder node. Detection therefore needs user confirmation.
@@ -303,13 +304,30 @@ Job records are stored from stage 1; the History tab arrives in stage 2.
 | `image_z_image_turbo` | fits | 12.3 GB | 10 s | 768 x 768 |
 | `image_flux2_klein_image_edit_4b_base` | fits | 8.0 GB | 33 s | 1 image |
 | `video_minimax_h3_i2v` | slow | 21.0 GB | 59 s | 2 seconds, 1 image |
-| `predefined_wan2_2_5b_i2v` (2026-12-30) | fits | 10.0 GB | 46 s | 2 seconds at 704 x 704, 1 image |
 | `audio_ace_step_1_5_checkpoint` | fits | 10.0 GB | 8 s | 20 seconds |
 | `3d_hunyuan3d-v2.1` | fits | 7.4 GB | 45 s | 1 image |
 
 - The levels match what happened, so the thresholds stay as they are. Nothing above the slow limit was tried.
 - The video template rounds to a length its model accepts: 2 seconds became 2.33.
 - The 3D template also builds a shadow or background in the picture, as a floor.
+
+The predefined templates, with `--predefined` on 2026-12-30 and the same hardware. Each result was also looked at:
+
+| Template | Level | Largest model | Run time | Request |
+|---|---|---|---|---|
+| `predefined_flux2_klein_4b_t2i` | fits | 8.0 GB | 7 s | 768 x 768 |
+| `predefined_flux2_klein_9b_t2i` | fits | 9.4 GB | 8 s | 768 x 768 |
+| `predefined_flux2_klein_9b_edit` | fits | 9.4 GB | 15 s | 2 images |
+| `predefined_wan2_2_5b_i2v` | fits | 10.0 GB | 42 s | 2 seconds at 704 x 704, 1 image |
+| `predefined_wan2_1_14b_i2v` | slow | 16.4 GB | 43 s | 2 seconds at 624 x 624, 1 image |
+| `predefined_wan2_1_effect_cakeify` | slow | 16.4 GB | 118 s | 5 seconds at 624 x 624, 1 image |
+| `predefined_wan2_1_vace_1_3b_ref2v` | fits | 6.7 GB | 99 s | 2 seconds at 832 x 480, 1 image |
+| `predefined_minimax_h3_ref2v` | slow | 21.0 GB | 45 s | 2 seconds at 864 x 480, 2 images |
+| `predefined_ltx2_5_transition` | slow | 21.5 GB | 41 s | 2 seconds at 768 x 768, 2 images |
+| `predefined_video_remove_background` | fits | 0.4 GB | 7 s | 1 second |
+
+- **Not run yet:** `predefined_flux3_klein_edit`. Its model can only be downloaded after its licence is accepted on Hugging Face.
+- **Left out:** PAN 2 from NVAI-open. With an ordinary prompt everything after the first frame was a blur. A long structured description kept the subject, with visible faults, and 5 seconds took 75 minutes.
 
 ## 15. Risks
 

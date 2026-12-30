@@ -1,0 +1,379 @@
+{
+ "title": "Wan 2.1 14B: Image to Video in 6 Steps",
+ "description": "Animates a start picture into a clip of up to 5 seconds at 16 frames a second. A speed-up LoRA keeps it to 6 steps. Name the subject in a few words, then say what happens. Works best at 480 x 832, 832 x 480 or 624 x 624.",
+ "category": "Video",
+ "project": "comfy-gateway",
+ "licence": "MIT",
+ "credits": [
+  "Based on the ComfyUI template image_to_video_wan by Comfy Org, MIT",
+  "Adapted by iv-studio, Infinite Variance, MIT",
+  "Wan 2.1 models by Wan-AI, Apache-2.0",
+  "Step-distill LoRA by lightx2v, packaged by Kijai, Apache-2.0"
+ ],
+ "models": [
+  {
+   "name": "wan2.1_i2v_480p_14B_fp8_scaled.safetensors",
+   "directory": "diffusion_models",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/diffusion_models/wan2.1_i2v_480p_14B_fp8_scaled.safetensors"
+  },
+  {
+   "name": "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+   "directory": "loras",
+   "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/8260d429d19fd7a72304cad059160b95d843913f/Lightx2v/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors"
+  },
+  {
+   "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+   "directory": "text_encoders",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+  },
+  {
+   "name": "wan_2.1_vae.safetensors",
+   "directory": "vae",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/vae/wan_2.1_vae.safetensors"
+  },
+  {
+   "name": "clip_vision_h.safetensors",
+   "directory": "clip_vision",
+   "url": "https://huggingface.co/Comfy-Org/Wan-2.1/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/clip_vision/clip_vision_h.safetensors"
+  }
+ ],
+ "mapping": {
+  "task": "image-to-video",
+  "parameters": [
+   {
+    "name": "prompt",
+    "kind": "prompt",
+    "default": "The camera slowly pushes in while the subject turns towards it.",
+    "targets": [
+     {
+      "node": "6",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "negative_prompt",
+    "kind": "negative_prompt",
+    "default": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走",
+    "targets": [
+     {
+      "node": "7",
+      "input": "text"
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "kind": "width",
+    "default": 480,
+    "minimum": 256,
+    "maximum": 1280,
+    "targets": [
+     {
+      "node": "50",
+      "input": "width"
+     }
+    ]
+   },
+   {
+    "name": "height",
+    "kind": "height",
+    "default": 832,
+    "minimum": 256,
+    "maximum": 1280,
+    "targets": [
+     {
+      "node": "50",
+      "input": "height"
+     }
+    ]
+   },
+   {
+    "name": "duration",
+    "kind": "duration",
+    "default": 5,
+    "minimum": 1,
+    "maximum": 5,
+    "targets": [
+     {
+      "node": "50",
+      "input": "length",
+      "convert": {
+       "to": "frames",
+       "fps": 16,
+       "step": 4,
+       "offset": 1
+      }
+     }
+    ]
+   },
+   {
+    "name": "seed",
+    "kind": "seed",
+    "default": 0,
+    "minimum": 0,
+    "maximum": 9007199254740991,
+    "targets": [
+     {
+      "node": "3",
+      "input": "seed"
+     }
+    ]
+   },
+   {
+    "name": "steps",
+    "kind": "steps",
+    "default": 6,
+    "minimum": 1,
+    "maximum": 30,
+    "targets": [
+     {
+      "node": "3",
+      "input": "steps"
+     }
+    ]
+   },
+   {
+    "name": "images",
+    "kind": "images",
+    "default": null,
+    "minimum": 1,
+    "targets": [
+     {
+      "node": "52",
+      "input": "image"
+     }
+    ]
+   }
+  ],
+  "outputs": [
+   "56"
+  ]
+ },
+ "graph": {
+  "37": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "wan2.1_i2v_480p_14B_fp8_scaled.safetensors",
+    "weight_dtype": "default"
+   },
+   "_meta": {
+    "title": "Load Diffusion Model"
+   }
+  },
+  "57": {
+   "class_type": "LoraLoaderModelOnly",
+   "inputs": {
+    "model": [
+     "37",
+     0
+    ],
+    "lora_name": "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+    "strength_model": 1.0
+   },
+   "_meta": {
+    "title": "Step-distill LoRA"
+   }
+  },
+  "54": {
+   "class_type": "ModelSamplingSD3",
+   "inputs": {
+    "model": [
+     "57",
+     0
+    ],
+    "shift": 5.0
+   },
+   "_meta": {
+    "title": "Model Sampling"
+   }
+  },
+  "38": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "type": "wan",
+    "device": "default"
+   },
+   "_meta": {
+    "title": "Load Text Encoder"
+   }
+  },
+  "39": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "wan_2.1_vae.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "49": {
+   "class_type": "CLIPVisionLoader",
+   "inputs": {
+    "clip_name": "clip_vision_h.safetensors"
+   },
+   "_meta": {
+    "title": "Load CLIP Vision"
+   }
+  },
+  "52": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "example.png"
+   },
+   "_meta": {
+    "title": "Start Image"
+   }
+  },
+  "51": {
+   "class_type": "CLIPVisionEncode",
+   "inputs": {
+    "clip_vision": [
+     "49",
+     0
+    ],
+    "image": [
+     "52",
+     0
+    ],
+    "crop": "none"
+   },
+   "_meta": {
+    "title": "CLIP Vision Encode"
+   }
+  },
+  "6": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "clip": [
+     "38",
+     0
+    ],
+    "text": "The camera slowly pushes in while the subject turns towards it."
+   },
+   "_meta": {
+    "title": "Prompt"
+   }
+  },
+  "7": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "clip": [
+     "38",
+     0
+    ],
+    "text": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+   },
+   "_meta": {
+    "title": "Negative Prompt"
+   }
+  },
+  "50": {
+   "class_type": "WanImageToVideo",
+   "inputs": {
+    "positive": [
+     "6",
+     0
+    ],
+    "negative": [
+     "7",
+     0
+    ],
+    "vae": [
+     "39",
+     0
+    ],
+    "clip_vision_output": [
+     "51",
+     0
+    ],
+    "start_image": [
+     "52",
+     0
+    ],
+    "width": 480,
+    "height": 832,
+    "length": 81,
+    "batch_size": 1
+   },
+   "_meta": {
+    "title": "Video Latent"
+   }
+  },
+  "3": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "54",
+     0
+    ],
+    "seed": 0,
+    "steps": 6,
+    "cfg": 1.0,
+    "sampler_name": "euler",
+    "scheduler": "simple",
+    "positive": [
+     "50",
+     0
+    ],
+    "negative": [
+     "50",
+     1
+    ],
+    "latent_image": [
+     "50",
+     2
+    ],
+    "denoise": 1.0
+   },
+   "_meta": {
+    "title": "KSampler"
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "3",
+     0
+    ],
+    "vae": [
+     "39",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "VAE Decode"
+   }
+  },
+  "55": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "fps": 16.0
+   },
+   "_meta": {
+    "title": "Create Video"
+   }
+  },
+  "56": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "55",
+     0
+    ],
+    "filename_prefix": "video/predefined_wan2_1_14b_i2v",
+    "format": "auto",
+    "format.codec": "auto"
+   },
+   "_meta": {
+    "title": "Save Video"
+   }
+  }
+ }
+}

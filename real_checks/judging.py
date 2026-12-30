@@ -42,20 +42,73 @@ def describe_red_vase(content, reference):
 
 
 def describe_video(content, reference):
-    with av.open(io.BytesIO(content)) as file:
-        seconds = file.duration / av.time_base
-        frames = [frame.to_image() for frame in file.decode(video=0)]
+    seconds, frames = read_clip(content)
     first, last = frames[0], frames[-1]
     expect(min(first.size) >= 256, f"is only {first.size}")
     expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
     for frame in (first, frames[len(frames) // 2], last):
         expect_colour(frame, "blue")
-        # The camera may move, so this is less strict than for the first frame.
-        expect(overlap(silhouette(frame), silhouette(reference)) > 0.5, "loses the vase")
+        # The camera may move closer, so the vase may be larger, but not have another outline.
+        share = overlap(fill_box(silhouette(frame)), fill_box(silhouette(reference)))
+        expect(share > 0.9, f"loses the vase: only {share:.0%} of the outline is the same in one of the frames")
     shape = expect_same_shape(first, reference)
     expect(numpy.abs(pixels(first) - pixels(last)).mean() > 0.5, "does not move")
     size = f"{first.width} x {first.height}"
     return f"{size}, {len(frames)} frames, {seconds:.2f} s, first frame {shape:.0%} the same"
+
+
+def describe_shown(*colours):
+    """For a clip of a new scene that must show an object of each colour throughout."""
+
+    def describe(content, reference):
+        seconds, frames = read_clip(content)
+        expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
+        shares = []
+        for frame in (frames[0], frames[len(frames) // 2], frames[-1]):
+            for colour in colours:
+                shares.append(share_of(frame, colour))
+                expect(shares[-1] > 0.01, f"shows nothing {colour} in one of the frames")
+        expect(numpy.abs(pixels(frames[0]) - pixels(frames[-1])).mean() > 0.5, "does not move")
+        return f"{len(frames)} frames, {seconds:.2f} s, always shows {' and '.join(colours)} ({min(shares):.0%} or more)"
+
+    return describe
+
+
+def describe_change(content, reference):
+    """For a clip that starts with the blue vase and ends with the red one."""
+    seconds, frames = read_clip(content)
+    expect(abs(seconds - 2) < 0.5, f"lasts {seconds:.2f} seconds, not 2")
+    expect_colour(frames[0], "blue")
+    expect_colour(frames[-1], "red")
+    return f"{len(frames)} frames, {seconds:.2f} s, from blue to red"
+
+
+def describe_cake(content, reference):
+    """Only that the vase is shown first and is then changed. Look at the clip to see whether it is cake."""
+    _, frames = read_clip(content)
+    shape = expect_same_shape(frames[0], reference)
+    expect_colour(frames[0], "blue")
+    change = numpy.abs(pixels(frames[0]) - pixels(frames[-1])).mean()
+    expect(change > 10, f"hardly changes ({change:.1f})")
+    return f"{len(frames)} frames, first frame {shape:.0%} the same, changes by {change:.0f} of 255"
+
+
+def describe_cutout(cutout, matte, reference):
+    """The vase on green, and its outline in white on black."""
+    picture = pixels(read_clip(cutout)[1][0])
+    outline = pixels(read_clip(matte)[1][0]).mean(axis=2) > 128
+    corner = picture[5, 5]
+    expect(corner.argmax() == 1 and corner[1] > 120, f"has no green background, but {corner}")
+    expect(picture[outline].mean(axis=0).argmax() == 2, "does not show the blue vase")
+    share = overlap(outline, silhouette(reference))
+    expect(share > 0.85, f"has another outline: only {share:.0%} is the same")
+    return f"green background, outline {share:.0%} the same"
+
+
+def read_clip(content):
+    """The length in seconds, and all frames."""
+    with av.open(io.BytesIO(content)) as file:
+        return file.duration / av.time_base, [frame.to_image() for frame in file.decode(video=0)]
 
 
 def describe_music(content, reference):
@@ -91,6 +144,13 @@ def describe_vase_model(content, reference):
 
 def pixels(image):
     return numpy.asarray(image.convert("RGB").resize((256, 256)), dtype=float)
+
+
+def share_of(image, colour):
+    """How much of the picture clearly has this colour."""
+    values, channel = pixels(image), ("red", "green", "blue").index(colour)
+    others = numpy.delete(values, channel, axis=2).max(axis=2)
+    return float((values[:, :, channel] > others + 30).mean())
 
 
 def is_coloured(image):

@@ -269,6 +269,11 @@ class RefusedFileTest(PredefinedTestCase):
             template["models"][0].update(change)
             self.assertIn("safetensors", await self.reason(template), change)
 
+    async def test_models_go_into_a_model_folder_of_comfyui(self):
+        template = predefined()
+        template["models"][0]["directory"] = "checkpoints/Mine"
+        self.assertIn("checkpoints/Mine", await self.reason(template))
+
     async def test_every_model_file_is_in_the_model_list(self):
         for file in ("b.safetensors", "b.ckpt", "b.PTH", "folder/b.gguf", "b.pickle", "b.pth.tar", "embedding:b"):
             template = predefined()
