@@ -1,15 +1,15 @@
 """Which templates can be used, and whether their models are installed."""
 
+import hashlib
+import json
 import logging
+
+from .errors import Refused
 
 log = logging.getLogger("workflow_endpoints")
 
 IMAGE_TYPES = {"webp", "png", "jpg", "jpeg", "gif"}
 INACTIVE_MODES = {2, 4}  # muted, bypassed
-
-
-class LibraryUnavailable(Exception):
-    """The ComfyUI templates package can't be read."""
 
 
 class LibraryTemplates:
@@ -23,7 +23,12 @@ class LibraryTemplates:
         try:
             index = self._host.library_index()
         except Exception as error:
-            raise LibraryUnavailable(str(error)) from error
+            log.error("Can't read the ComfyUI templates package: %a", str(error))
+            raise Refused(
+                503,
+                "library_unavailable",
+                "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
+            ) from error
         templates = []
         for group in index:
             for entry in group["templates"]:
@@ -33,6 +38,21 @@ class LibraryTemplates:
                 except Exception as error:
                     log.warning("Skipping template %a: %a", entry.get("name"), error)
         return templates
+
+    def get(self, name):
+        for template in self.list():
+            if template["name"] == name:
+                return template
+        raise Refused(404, "template_not_found", f"There is no usable template named {name}.")
+
+    def workflow(self, name):
+        self.get(name)
+        return self._host.library_workflow(name)
+
+    def version(self, name):
+        """Changes only when the template's content does."""
+        content = json.dumps(self._host.library_workflow(name), sort_keys=True)
+        return hashlib.sha256(content.encode()).hexdigest()
 
     def _describe(self, entry, category):
         name = entry["name"]

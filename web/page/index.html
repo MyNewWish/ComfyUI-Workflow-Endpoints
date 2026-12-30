@@ -9,18 +9,52 @@
 <body>
   <header>
     <h1>Workflow Endpoints</h1>
-    <p>Official ComfyUI templates that can run on your own machine.</p>
+    <nav>
+      <a href="#templates">Templates</a>
+      <a href="#exposed">Exposed</a>
+    </nav>
   </header>
   <main>
-    <form id="filters" role="search">
-      <label>Search <input id="search" type="search" placeholder="Template name" autocomplete="off"></label>
-      <label>Category <select id="category"><option value="">All categories</option></select></label>
-      <button id="refresh" type="submit">Refresh</button>
-      <span id="count" role="status"></span>
-    </form>
-    <p id="message" role="alert" hidden></p>
-    <ul id="templates"></ul>
+    <section id="templates-tab">
+      <form id="filters" role="search">
+        <label>Search <input id="search" type="search" placeholder="Template name" autocomplete="off"></label>
+        <label>Category <select id="category"><option value="">All categories</option></select></label>
+        <button type="submit">Refresh</button>
+        <span id="count" role="status"></span>
+      </form>
+      <p id="message" class="message" role="alert" hidden></p>
+      <ul id="templates"></ul>
+    </section>
+    <section id="exposed-tab" hidden>
+      <p id="exposed-message" class="message" hidden></p>
+      <ul id="endpoints"></ul>
+    </section>
   </main>
+
+  <dialog id="expose" aria-labelledby="expose-title">
+    <form method="dialog">
+      <h2 id="expose-title"></h2>
+      <p id="expose-status" role="status"></p>
+      <div id="mapping" hidden>
+        <label>Task <select id="task"></select></label>
+        <h3>Parameters</h3>
+        <p class="hint">Callers can set the ticked parameters. The rest keep the template's own values.</p>
+        <table>
+          <thead><tr><th></th><th>Parameter</th><th>Controls</th><th>Default</th></tr></thead>
+          <tbody id="parameters"></tbody>
+        </table>
+        <p id="no-parameters" class="hint" hidden>No parameters could be suggested for this template.</p>
+        <h3>Results</h3>
+        <p class="hint">Callers receive what these nodes produce.</p>
+        <div id="outputs"></div>
+      </div>
+      <menu>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="confirm" type="submit" class="primary" disabled>Expose</button>
+      </menu>
+    </form>
+  </dialog>
+
   <template id="card">
     <li class="card">
       <div class="thumb"></div>
@@ -30,7 +64,15 @@
         <p class="state"></p>
         <p class="description"></p>
         <details class="models"><summary></summary><ul></ul></details>
+        <div class="actions"></div>
       </div>
+    </li>
+  </template>
+  <template id="endpoint">
+    <li class="endpoint">
+      <h2></h2>
+      <p class="meta"></p>
+      <p class="parameters"></p>
     </li>
   </template>
   <script type="module" src="assets/page.js"></script>

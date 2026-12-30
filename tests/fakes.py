@@ -4,9 +4,14 @@ Everything here is made up. No official template is used, because they change
 all the time.
 """
 
+import copy
+import shutil
+import tempfile
+
 from aiohttp import web
 from aiohttp.test_utils import AioHTTPTestCase
 
+from tests.graphs import DEFINITIONS
 from workflow_endpoints.http import add_routes
 
 
@@ -14,7 +19,13 @@ class RouteTestCase(AioHTTPTestCase):
     """Calls the node's HTTP routes, with self.host standing in for ComfyUI."""
 
     async def get_application(self):
-        self.host = FakeHost()
+        if not hasattr(self, "host"):
+            self.host = FakeHost()
+            self.addCleanup(shutil.rmtree, self.host.directory)
+        return self.start_node()
+
+    def start_node(self):
+        """The node as it is right after ComfyUI starts, with whatever the host has stored."""
         routes = web.RouteTableDef()
         add_routes(routes, self.host)
         app = web.Application()
@@ -43,6 +54,8 @@ class FakeHost:
         self.assets = set()
         self.models = set()
         self.library_missing = False
+        self.errors = []
+        self.directory = tempfile.mkdtemp()
 
     def add_template(self, name, *nodes, category="Image", subgraphs=(), **fields):
         entry = {"name": name, "title": name, "description": "", "mediaSubtype": "webp", "openSource": True, **fields}
@@ -55,6 +68,18 @@ class FakeHost:
         self.workflows[name] = workflow(*nodes, subgraphs=subgraphs)
 
     # Host interface
+
+    def frontend_html(self):
+        return "<!doctype html><html><head><script src='app.js'></script></head><body></body></html>"
+
+    def data_directory(self):
+        return self.directory
+
+    def node_definitions(self, class_types):
+        return {name: DEFINITIONS[name] for name in class_types if name in DEFINITIONS}
+
+    async def validate(self, graph):
+        return copy.deepcopy(self.errors)
 
     def library_index(self):
         if self.library_missing:

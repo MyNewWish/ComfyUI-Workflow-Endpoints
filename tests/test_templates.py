@@ -34,6 +34,7 @@ class TemplatesTest(RouteTestCase):
                     "size_bytes": 2048,
                     "thumbnail": "/templates/tiny_image-1.webp",
                     "state": "ready",
+                    "exposed": False,
                     "models": [{"name": "tiny.safetensors", "directory": "checkpoints", "installed": True}],
                 }
             ],

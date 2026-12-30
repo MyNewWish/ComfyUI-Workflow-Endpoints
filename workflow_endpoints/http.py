@@ -1,22 +1,25 @@
 """HTTP routes. ComfyUI also serves each of them under /api."""
 
 import asyncio
-import logging
+from functools import wraps
 from pathlib import Path
 
 from aiohttp import web
 
-from .catalog import LibraryTemplates, LibraryUnavailable, search
-
-log = logging.getLogger("workflow_endpoints")
+from .catalog import LibraryTemplates, search
+from .endpoints import Endpoints
+from .errors import Refused
+from .requests import EndpointRequest, SuggestionRequest, read
+from .store import Store
 
 PREFIX = "/workflow-endpoints"
 PAGE = Path(__file__).parent.parent / "web" / "page"
-PAGE_ASSETS = {"page.js", "page.css"}
+PAGE_ASSETS = {"page.css", "page.js", "api.js", "converter.js", "expose.js"}
 
 
 def add_routes(routes, host):
     library = LibraryTemplates(host)
+    endpoints = Endpoints(host, library, Store(host.data_directory()))
 
     # The page uses relative links, so it works when a proxy adds a path in front.
     @routes.get(PREFIX)
@@ -34,21 +37,45 @@ def add_routes(routes, host):
             raise web.HTTPNotFound()
         return _page_file(name)
 
+    @routes.get(PREFIX + "/converter")
+    async def converter(request):
+        """ComfyUI's own page, isolated from the user's tabs. The page hides it in a frame."""
+        script = f"<script>{(PAGE / 'isolate.js').read_text(encoding='utf-8')}</script>"
+        html = host.frontend_html().replace("<head>", "<head>" + script, 1)
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-cache"})
+
     @routes.get(PREFIX + "/admin/templates")
+    @_reports_refusals
     async def list_templates(request):
-        try:
-            # Reads files, so it must not hold up ComfyUI's event loop.
-            templates = await asyncio.to_thread(library.list)
-        except LibraryUnavailable as error:
-            log.error("Can't read the ComfyUI templates package: %a", str(error))
-            return _error(
-                503,
-                "library_unavailable",
-                "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
-            )
+        # Reads files, so it must not hold up ComfyUI's event loop.
+        templates = await asyncio.to_thread(library.list)
+        exposed = {e["name"] for e in await endpoints.list()}
+        templates = [{**t, "exposed": t["name"] in exposed} for t in templates]
         categories = list(dict.fromkeys(t["category"] for t in templates))
         matches = search(templates, request.query.get("category", ""), request.query.get("search", ""))
         return web.json_response({"categories": categories, "templates": matches})
+
+    @routes.get(PREFIX + "/admin/templates/{name}/workflow")
+    @_reports_refusals
+    async def template_workflow(request):
+        return web.json_response(await asyncio.to_thread(library.workflow, request.match_info["name"]))
+
+    @routes.post(PREFIX + "/admin/suggestions")
+    @_reports_refusals
+    async def suggest_mapping(request):
+        body = await read(request, SuggestionRequest)
+        return web.json_response({"mapping": await endpoints.suggest_mapping(body["template"], body["graph"])})
+
+    @routes.get(PREFIX + "/admin/endpoints")
+    @_reports_refusals
+    async def list_endpoints(request):
+        return web.json_response({"endpoints": await endpoints.list()})
+
+    @routes.post(PREFIX + "/admin/endpoints")
+    @_reports_refusals
+    async def create_endpoint(request):
+        body = await read(request, EndpointRequest)
+        return web.json_response(await endpoints.create(body["template"], body["graph"], body["mapping"]), status=201)
 
 
 def _page_file(name):
@@ -56,5 +83,12 @@ def _page_file(name):
     return web.FileResponse(PAGE / name, headers={"Cache-Control": "no-cache"})
 
 
-def _error(status, code, message):
-    return web.json_response({"code": code, "message": message}, status=status)
+def _reports_refusals(handler):
+    @wraps(handler)
+    async def handle(request):
+        try:
+            return await handler(request)
+        except Refused as refusal:
+            return web.json_response(refusal.body, status=refusal.status)
+
+    return handle

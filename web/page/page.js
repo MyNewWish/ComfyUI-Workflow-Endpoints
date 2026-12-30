@@ -1,3 +1,6 @@
+import { request } from "./api.js";
+import { expose } from "./expose.js";
+
 const $ = (id) => document.getElementById(id);
 
 const STATES = {
@@ -8,20 +11,18 @@ const STATES = {
 
 let latest = 0;
 
-async function load() {
-  const request = ++latest;
+async function loadTemplates() {
+  const mine = ++latest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
   if ($("category").value) query.set("category", $("category").value);
   try {
-    const response = await fetch(`admin/templates?${query}`);
-    const body = await response.json();
-    if (request !== latest) return; // a newer search has started
-    if (!response.ok) throw new Error(body.message);
+    const body = await request(`templates?${query}`);
+    if (mine !== latest) return; // a newer search has started
     showCategories(body.categories);
     showTemplates(body.templates);
   } catch (error) {
-    if (request !== latest) return;
+    if (mine !== latest) return;
     $("templates").replaceChildren();
     $("count").textContent = "";
     showMessage(`Templates could not be loaded. ${error.message}`);
@@ -64,7 +65,64 @@ function card(template) {
     item.querySelector(".thumb").append(image);
   }
   showModels(item.querySelector(".models"), template.models);
+  item.querySelector(".actions").append(...actions(template));
   return item;
+}
+
+function actions(template) {
+  if (template.exposed) {
+    const link = document.createElement("a");
+    link.href = "#exposed";
+    link.textContent = "Exposed";
+    return [link];
+  }
+  if (template.state !== "ready") return [];
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Expose";
+  button.addEventListener("click", () =>
+    expose(template, () => {
+      location.hash = "exposed";
+    }),
+  );
+  return [button];
+}
+
+async function loadEndpoints() {
+  try {
+    const { endpoints } = await request("endpoints");
+    $("endpoints").replaceChildren(...endpoints.map(endpointItem));
+    showExposedMessage(endpoints.length ? "" : "Nothing is exposed yet. Expose a template that is ready to use.");
+  } catch (error) {
+    $("endpoints").replaceChildren();
+    showExposedMessage(`Endpoints could not be loaded. ${error.message}`);
+  }
+}
+
+function showExposedMessage(text) {
+  $("exposed-message").textContent = text;
+  $("exposed-message").hidden = !text;
+}
+
+function endpointItem(endpoint) {
+  const item = $("endpoint").content.cloneNode(true);
+  const names = endpoint.mapping.parameters.map((parameter) => parameter.name);
+  item.querySelector("h2").textContent = endpoint.name;
+  item.querySelector(".meta").textContent = endpoint.mapping.task;
+  item.querySelector(".parameters").textContent = names.length ? `Parameters: ${names.join(", ")}` : "No parameters";
+  return item;
+}
+
+function showTab() {
+  const exposed = location.hash === "#exposed";
+  $("templates-tab").hidden = exposed;
+  $("exposed-tab").hidden = !exposed;
+  for (const link of document.querySelectorAll("nav a")) {
+    const selected = link.hash === (exposed ? "#exposed" : "#templates");
+    if (selected) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  return exposed ? loadEndpoints() : loadTemplates();
 }
 
 function showModels(details, models) {
@@ -90,11 +148,12 @@ function formatSize(bytes) {
 let typing;
 $("search").addEventListener("input", () => {
   clearTimeout(typing);
-  typing = setTimeout(load, 200);
+  typing = setTimeout(loadTemplates, 200);
 });
-$("category").addEventListener("change", load);
+$("category").addEventListener("change", loadTemplates);
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
-  load();
+  loadTemplates();
 });
-load();
+window.addEventListener("hashchange", showTab);
+showTab();

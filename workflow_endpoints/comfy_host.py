@@ -3,16 +3,52 @@
 A Host is any object with the public methods of ComfyHost. Tests use a fake.
 """
 
+import copy
 import json
+import uuid
 from functools import cached_property
+from pathlib import Path
 
+import execution
 import folder_paths
+import nodes
 from server import PromptServer
 
 from .http import add_routes
 
 
 class ComfyHost:
+    def frontend_html(self):
+        """ComfyUI's own page."""
+        return (Path(PromptServer.instance.web_root) / "index.html").read_text(encoding="utf-8")
+
+    def data_directory(self):
+        """Where the node keeps its data. ComfyUI doesn't serve this folder."""
+        return folder_paths.get_system_user_directory("workflow_endpoints")
+
+    def node_definitions(self, class_types):
+        """Definitions of the given node types, in the format of /object_info."""
+        return {name: _definition(nodes.NODE_CLASS_MAPPINGS[name]) for name in class_types if name in nodes.NODE_CLASS_MAPPINGS}
+
+    async def validate(self, graph):
+        """ComfyUI's objections to a graph, as [{node, input, type, message}]."""
+        # Validation converts values in place, so it gets a copy.
+        valid, error, _, node_errors = await execution.validate_prompt(uuid.uuid4().hex, copy.deepcopy(graph), None)
+        found = [
+            {
+                "node": node_id,
+                "input": (e.get("extra_info") or {}).get("input_name"),
+                "type": e["type"],
+                "message": f"{e['message']}: {e['details']}" if e.get("details") else e["message"],
+            }
+            for node_id, node in node_errors.items()
+            for e in node["errors"]
+        ]
+        if not valid and not found:
+            details = f": {error['details']}" if error.get("details") else ""
+            found.append({"node": None, "input": None, "type": error["type"], "message": error["message"] + details})
+        return found
+
     def library_index(self):
         """Categories of official templates, each with a title and its templates."""
         return self._read_json("index.json")
@@ -47,6 +83,12 @@ class ComfyHost:
                 except FileNotFoundError:
                     continue  # an optional media package is not installed
         return paths
+
+
+def _definition(node_class):
+    if hasattr(node_class, "GET_NODE_INFO_V1"):
+        return node_class.GET_NODE_INFO_V1()
+    return {"input": node_class.INPUT_TYPES(), "output_node": bool(getattr(node_class, "OUTPUT_NODE", False))}
 
 
 def install():
