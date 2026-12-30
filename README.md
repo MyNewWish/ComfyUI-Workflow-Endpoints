@@ -49,7 +49,7 @@ It's an estimate: resolution and video length also use memory. Sizes of models y
 
 ## Models that need a Hugging Face account
 
-Accept the model's licence on Hugging Face, create an access token there, and set it as `HF_TOKEN` in the environment ComfyUI starts from. The token is sent only to Hugging Face and is never stored.
+Accept the model's licence on Hugging Face, and create an access token there with the same account. Set it as `HF_TOKEN` in the environment ComfyUI starts from, or paste it at the top of the page. A pasted token is used instead of `HF_TOKEN` until you remove it or restart ComfyUI. Tokens are sent only to Hugging Face and are never saved to disk. The page shows whether yours works.
 
 ## Call an endpoint
 

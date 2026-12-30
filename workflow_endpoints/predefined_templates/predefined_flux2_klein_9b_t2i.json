@@ -1,6 +1,6 @@
 {
  "title": "FLUX.2 [Klein] 9B Distilled: Text to Image",
- "description": "Makes a picture in 4 steps, with more detail than the 4B model. Describe the whole picture in plain sentences, with the subject first. For non-commercial use only. Accept the licence on Hugging Face and set HF_TOKEN to download it.",
+ "description": "Makes a picture in 4 steps, with more detail than the 4B model. Describe the whole picture in plain sentences, with the subject first. For non-commercial use only. Accept the licence on Hugging Face and add an access token to download it.",
  "category": "Image",
  "project": "comfy-gateway",
  "licence": "MIT",

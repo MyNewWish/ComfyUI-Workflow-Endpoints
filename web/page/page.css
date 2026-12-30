@@ -70,8 +70,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 
 #downloads ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
 #downloads li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) minmax(0, 1fr) 80px; gap: 12px; align-items: center; min-height: 40px; }
 #downloads .name { overflow-wrap: anywhere; }
-#access { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 20px; }
-#access button { padding: 3px 10px; font-size: 13px; }
+#access, #token { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; }
+#token { margin-bottom: 20px; }
+#access button, #token button { padding: 3px 10px; font-size: 13px; }
 #expose { width: min(860px, 94vw); }
 #parameters, .targets { margin: 0; padding: 0; list-style: none; }
 #parameters > li { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -93,9 +94,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 10px; margin: 20px 
 #review { margin-bottom: 14px; }
 #review p { margin: 0; }
 #review ul { margin: 4px 0 0; padding-left: 18px; }
-#login, #key, #remove { width: min(460px, 94vw); }
-#login input, #key input { width: 100%; }
-#key-remove { margin-right: auto; }
+#login, #key, #token-dialog, #remove { width: min(460px, 94vw); }
+#login input, #key input, #token-dialog input { width: 100%; }
+#key-remove, #token-remove { margin-right: auto; }
 #test-tab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 28px; padding-bottom: 40px; align-items: start; }
 #test-message { grid-column: 1 / -1; margin: 0; }
 #test-form { display: grid; gap: 14px; }

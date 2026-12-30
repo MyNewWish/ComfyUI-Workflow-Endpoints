@@ -1,6 +1,6 @@
 {
  "title": "LTX-2.5: Transition between Two Pictures",
- "description": "Turns the first picture into the second in a clip of 2 to 8 seconds, with sound. Describe how it happens, and end the prompt with the word zhuanchang, which the transition LoRA was trained on. Accept the licence of LTX-2.5 on Hugging Face and set HF_TOKEN to download it.",
+ "description": "Turns the first picture into the second in a clip of 2 to 8 seconds, with sound. Describe how it happens, and end the prompt with the word zhuanchang, which the transition LoRA was trained on. Accept the licence of LTX-2.5 on Hugging Face and add an access token to download it.",
  "category": "Video",
  "project": "iv-studio",
  "licence": "MIT",

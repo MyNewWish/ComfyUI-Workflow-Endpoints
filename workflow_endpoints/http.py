@@ -8,11 +8,12 @@ from aiohttp import web
 from .access import Access
 from .api import add_api_routes
 from .catalog import LibraryTemplates, Templates, search
-from .downloads import HUGGING_FACE, Downloads
+from .downloads import Downloads
 from .endpoints import Endpoints
 from .errors import Refused
 from .files import Files
 from .fit import Fit
+from .hugging_face import HUGGING_FACE, HuggingFace
 from .jobs import Jobs
 from .predefined import PredefinedTemplates
 from .requests import (
@@ -40,11 +41,13 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDE
     library = LibraryTemplates(host)
     templates = Templates(library, PredefinedTemplates(host, predefined))
     store = Store(host.data_directory())
+    hugging_face = HuggingFace(hugging_face)
     fit = Fit(host, templates, store, hugging_face)
     endpoints = Endpoints(host, templates, store, fit)
     downloads = Downloads(host, hugging_face)
     access = Access(store)
     access.add_routes(routes)
+    hugging_face.add_routes(routes)
     files = Files(host)
     add_api_routes(routes, endpoints, Jobs(host, store, endpoints, files), files, access)
 
@@ -82,7 +85,15 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDE
         found = await asyncio.to_thread(templates.list)
         exposed = {e["name"] for e in await endpoints.list()}
         fits = await asyncio.to_thread(fit.describe, found)
-        found = [{**t, "exposed": t["name"] in exposed, "fit": fits[t["name"]]} for t in found]
+        found = [
+            {
+                **t,
+                "exposed": t["name"] in exposed,
+                "fit": fits[t["name"]],
+                "licence_pages": hugging_face.licence_pages(templates.model_links(t["name"]).values()),
+            }
+            for t in found
+        ]
         categories = list(dict.fromkeys(t["category"] for t in found))
         category, text, source = (request.query.get(name, "") for name in ("category", "search", "source"))
         matches = search(found, category, text, source)
@@ -92,7 +103,7 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDE
     @reports_errors
     async def learn_sizes(request):
         """Asks Hugging Face for sizes that aren't known. Slow, so the page shows the templates first."""
-        return web.json_response({"found": await fit.learn_sizes(await asyncio.to_thread(templates.list))})
+        return web.json_response(await fit.learn_sizes(await asyncio.to_thread(templates.list)))
 
     @routes.put(PREFIX + "/admin/templates/{name}/override")
     @reports_errors

@@ -89,6 +89,7 @@ class ListTest(PredefinedTestCase):
                 "thumbnail": None,
                 "state": "ready",
                 "exposed": False,
+                "licence_pages": [],
                 "models": [
                     {
                         "name": "a.safetensors",

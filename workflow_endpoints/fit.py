@@ -44,7 +44,7 @@ class Fit:
         }
 
     async def learn_sizes(self, templates):
-        """Ask Hugging Face for the sizes of missing models that aren't known yet. Returns how many it found."""
+        """Ask Hugging Face for the sizes of missing models that aren't known yet. Returns how many it found, and how many need a licence."""
         async with self._looking_up:
             known = await asyncio.to_thread(self._store.sizes)
             wanted = {
@@ -57,7 +57,7 @@ class Fit:
             found = await look_up_sizes(self._hugging_face, list(wanted)) if wanted else {}
             if found:
                 await asyncio.to_thread(self._store.save_sizes, found)
-            return len(found)
+            return {"found": len(found), "locked": len(self._hugging_face.locked(wanted))}
 
     async def check(self, template):
         """Refuses a template that is too large for the machine, unless the user has allowed it."""

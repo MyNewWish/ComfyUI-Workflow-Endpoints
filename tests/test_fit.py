@@ -120,10 +120,10 @@ class FitTest(RouteTestCase):
         self.assertEqual(await self.level("missing"), "unknown")
 
         response = await self.client.post(f"{ADMIN}/sizes")
-        self.assertEqual((response.status, await response.json()), (200, {"found": 1}))
+        self.assertEqual((response.status, await response.json()), (200, {"found": 1, "locked": 0}))
 
         self.assertEqual(await self.level("missing"), "blocked")
-        self.assertEqual(await (await self.client.post(f"{ADMIN}/sizes")).json(), {"found": 0})
+        self.assertEqual(await (await self.client.post(f"{ADMIN}/sizes")).json(), {"found": 0, "locked": 0})
         self.assertEqual(self.asked, [("HEAD", "far.safetensors")])
 
     async def test_a_download_is_refused_even_if_the_page_never_asked_for_sizes(self):
@@ -136,7 +136,7 @@ class FitTest(RouteTestCase):
 
     async def test_an_unknown_size_is_allowed_with_a_warning(self):
         self.host.add_template("gated", node(1, models=[model("secret.safetensors")]))
-        self.assertEqual(await (await self.client.post(f"{ADMIN}/sizes")).json(), {"found": 0})
+        self.assertEqual(await (await self.client.post(f"{ADMIN}/sizes")).json(), {"found": 0, "locked": 0})
 
         fit = await self.fit("gated")
 

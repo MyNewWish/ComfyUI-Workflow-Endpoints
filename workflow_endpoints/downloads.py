@@ -16,10 +16,10 @@ import aiohttp
 from yarl import URL
 
 from .errors import Refused, explain
+from .hugging_face import repository_page
 
 log = logging.getLogger("workflow_endpoints")
 
-HUGGING_FACE = "https://huggingface.co"
 ACTIVE = ("queued", "downloading")
 
 _FILE_PATH = re.compile(r"/[^/]+/[^/]+/resolve/[^/]+/.+\.safetensors")
@@ -68,9 +68,9 @@ def file_problem(name, url):
 
 
 class Downloads:
-    def __init__(self, host, hugging_face=HUGGING_FACE):
+    def __init__(self, host, hugging_face):
         self._host = host
-        self._hugging_face = URL(hugging_face)
+        self._hugging_face = hugging_face
         self._items = {}  # by (directory, name), in queue order
         self._worker = None
         self._transfer = None
@@ -172,15 +172,15 @@ class Downloads:
 
     async def _receive(self, item, target):
         """Fetch what is still missing of a file."""
-        url = self._hugging_face.join(URL(urlsplit(item["url"]).path, encoded=True))
+        url = self._hugging_face.address.join(URL(urlsplit(item["url"]).path, encoded=True))
         remote = _Remote()
         partial, digest, start = _partial(target), hashlib.sha256(), 0
         async with aiohttp.ClientSession(timeout=_TIMEOUT, read_bufsize=_CHUNK, trust_env=True) as session:
             for _ in range(10):
-                at_hugging_face = url.origin() == self._hugging_face.origin()
+                at_hugging_face = url.origin() == self._hugging_face.address.origin()
                 headers = {"Accept-Encoding": "identity"}
                 if at_hugging_face:
-                    headers.update(_authorization())
+                    headers.update(self._hugging_face.headers())
                 if start:
                     headers["Range"] = f"bytes={start}-"
                 async with session.get(url, headers=headers, allow_redirects=False) as response:
@@ -188,12 +188,12 @@ class Downloads:
                         remote.read(response)
                     if response.status in _REDIRECTS:
                         url = url.join(URL(response.headers["Location"], encoded=True))
-                        if url.scheme != self._hugging_face.scheme:
+                        if url.scheme != self._hugging_face.address.scheme:
                             raise DownloadFailed("Hugging Face sent an insecure link.")
                     elif response.status not in (200, 206):
                         if response.status == 416:
                             _discard_partials(target)
-                        raise _failure(response.status, at_hugging_face, item["url"])
+                        raise self._failure(response.status, at_hugging_face, item["url"])
                     else:
                         if response.status == 200:
                             # The whole file, even if only the rest was asked for.
@@ -219,6 +219,19 @@ class Downloads:
         raise DownloadFailed("Hugging Face redirected too many times.")
 
 
+    def _failure(self, status, at_hugging_face, url):
+        if at_hugging_face and status in (401, 403):
+            if self._hugging_face.headers():
+                advice = "Accept its licence on Hugging Face with the account your token belongs to, and check that the token is valid."
+            else:
+                advice = "Accept its licence on Hugging Face, and add an access token of your account at the top of this page."
+            return DownloadFailed(f"This model needs a Hugging Face account with access. {advice}", repository_page(url))
+        # The content's address is only valid for a while, so a refusal there can be temporary.
+        if status in (408, 416, 429) or status >= 500 or not at_hugging_face:
+            return _Temporary(f"The server answered with status {status}.")
+        return DownloadFailed(f"Hugging Face answered with status {status}.")
+
+
 async def look_up_sizes(hugging_face, urls):
     """The sizes in bytes that Hugging Face gives for files, by link. Those it doesn't give are left out."""
     found, turns = {}, asyncio.Semaphore(16)
@@ -230,7 +243,7 @@ async def look_up_sizes(hugging_face, urls):
             if offline:
                 return
             try:
-                size = await _look_up_size(session, URL(hugging_face), link)
+                size = await _look_up_size(session, hugging_face, link)
             except aiohttp.ClientConnectorError as error:
                 offline = True  # so that hundreds of files don't each wait for this
                 log.warning("Can't look up model sizes: %a", explain(error))
@@ -246,15 +259,16 @@ async def look_up_sizes(hugging_face, urls):
 
 
 async def _look_up_size(session, hugging_face, link):
-    url = hugging_face.join(URL(urlsplit(link).path, encoded=True))
+    url = hugging_face.address.join(URL(urlsplit(link).path, encoded=True))
     remote = _Remote()
     for _ in range(5):
-        async with session.head(url, headers=_authorization(), allow_redirects=False) as response:
+        async with session.head(url, headers=hugging_face.headers(), allow_redirects=False) as response:
+            hugging_face.note_answer(link, response)
             remote.read(response)
             if remote.size or response.status not in _REDIRECTS:
                 return remote.size
             url = url.join(URL(response.headers["Location"], encoded=True))
-        if url.origin() != hugging_face.origin():
+        if url.origin() != hugging_face.address.origin():
             return None  # the token must not go there
     return None
 
@@ -277,26 +291,6 @@ class _Received(NamedTuple):
     path: Path
     sha256: str
     expected_sha256: str | None
-
-
-def _authorization():
-    # Read each time and never kept, so it can't end up in a log or the database.
-    token = os.environ.get("HF_TOKEN", "").strip()
-    return {"Authorization": f"Bearer {token}"} if token else {}
-
-
-def _failure(status, at_hugging_face, url):
-    if at_hugging_face and status in (401, 403):
-        repository = HUGGING_FACE + "/".join(urlsplit(url).path.split("/")[:3])
-        if _authorization():
-            advice = "Accept its licence on Hugging Face with the account HF_TOKEN belongs to, and check that the token is valid."
-        else:
-            advice = "Accept its licence on Hugging Face, set HF_TOKEN to an access token of your account, and restart ComfyUI."
-        return DownloadFailed(f"This model needs a Hugging Face account with access. {advice}", repository)
-    # The content's address is only valid for a while, so a refusal there can be temporary.
-    if status in (408, 416, 429) or status >= 500 or not at_hugging_face:
-        return _Temporary(f"The server answered with status {status}.")
-    return DownloadFailed(f"Hugging Face answered with status {status}.")
 
 
 def _partial(target, version=None):

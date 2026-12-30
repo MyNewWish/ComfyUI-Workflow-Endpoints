@@ -91,7 +91,8 @@ Checked on 2026-12-29 against ComfyUI 0.47.0 with templates package 0.11.126, ex
 - A file shared by several templates is downloaded once.
 - A model with the same name in a subfolder counts as installed. The page shows where it was found, and Expose uses that path.
 - The target folder must resolve inside a model folder ComfyUI knows about.
-- `HF_TOKEN` is read from the environment and never stored. It is sent only to Hugging Face, not to hosts it redirects to. Gated models link to their licence page.
+- `HF_TOKEN` is read from the environment. A token pasted on the page overrides it, and is kept only in ComfyUI's memory until it is removed or ComfyUI restarts. No token is stored, logged or sent back to the page, and tokens go only to Hugging Face, not to hosts it redirects to. The page shows where the token comes from, whether Hugging Face accepts it, and its account.
+- Cards of gated models link to the licence page while the account has no access.
 
 ### GPU fit
 
@@ -318,6 +319,7 @@ The predefined templates, with `--predefined` on 2026-12-30 and the same hardwar
 | `predefined_flux2_klein_4b_t2i` | fits | 8.0 GB | 7 s | 768 x 768 |
 | `predefined_flux2_klein_9b_t2i` | fits | 9.4 GB | 8 s | 768 x 768 |
 | `predefined_flux2_klein_9b_edit` | fits | 9.4 GB | 15 s | 2 images |
+| `predefined_flux3_klein_edit` | fits | 5.8 GB | 15 s | 2 images |
 | `predefined_wan2_2_5b_i2v` | fits | 10.0 GB | 42 s | 2 seconds at 704 x 704, 1 image |
 | `predefined_wan2_1_14b_i2v` | slow | 16.4 GB | 43 s | 2 seconds at 624 x 624, 1 image |
 | `predefined_wan2_1_effect_cakeify` | slow | 16.4 GB | 118 s | 5 seconds at 624 x 624, 1 image |
@@ -327,7 +329,6 @@ The predefined templates, with `--predefined` on 2026-12-30 and the same hardwar
 | `predefined_video_remove_background` | fits | 0.4 GB | 7 s | 1 second |
 
 - Two differ from their source on purpose. The transition leaves out the prompt enhancer, so the prompt is used as written. Cakeify uses its source's fast preset of 6 steps, and the effect was still strong.
-- **Not run yet:** `predefined_flux3_klein_edit`. Its model can only be downloaded after its licence is accepted on Hugging Face.
 - **Left out:** PAN 2 from NVAI-open. With an ordinary prompt everything after the first frame was a blur. A long structured description kept the subject, with visible faults, and 5 seconds took 75 minutes.
 
 ## 15. Risks

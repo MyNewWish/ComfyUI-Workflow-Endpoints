@@ -7,6 +7,7 @@ import { showExposed } from "./exposed.js";
 import { describeMachine, showFit } from "./fit.js";
 import { formatSize } from "./format.js";
 import { showTest } from "./test.js";
+import { showToken } from "./token.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -110,6 +111,7 @@ function actions(template) {
   } else if (!isReady && template.models.some((model) => model.problem)) {
     found.push(note("Some models can't be downloaded here. Open the model list to see why."));
   } else if (!isReady) {
+    if (template.licence_pages.length) found.push(licenceNote(template.licence_pages));
     found.push(button("Download models", () => startDownload(template)));
   }
   if (fit.level === "blocked") found.push(button("Block again", () => allow(template, false)));
@@ -120,6 +122,19 @@ function note(text) {
   const element = document.createElement("p");
   element.className = "hint";
   element.textContent = text;
+  return element;
+}
+
+function licenceNote(pages) {
+  const element = note("Accept the licence on Hugging Face first, with the account of your token: ");
+  pages.forEach((page, index) => {
+    const link = document.createElement("a");
+    link.href = page;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = new URL(page).pathname.slice(1);
+    element.append(index ? ", " : "", link);
+  });
   return element;
 }
 
@@ -142,11 +157,11 @@ async function allow(template, allowed) {
   }
 }
 
-/** Sizes of models that aren't installed come from Hugging Face, which takes a while the first time. */
-async function lookUpSizes() {
+/** Asks Hugging Face for the sizes of missing models, and which need a licence. Takes a while the first time. */
+async function lookUpSizes({ tokenChanged = false } = {}) {
   try {
-    const { found } = await request("sizes", undefined, "POST");
-    if (found && !$("templates-tab").hidden) loadTemplates({ keepMessage: true });
+    const { found, locked } = await request("sizes", undefined, "POST");
+    if ((found || locked || tokenChanged) && !$("templates-tab").hidden) loadTemplates({ keepMessage: true });
   } catch {
     // The sizes stay unknown, which the cards show.
   }
@@ -212,3 +227,4 @@ showTab();
 watchDownloads(() => loadTemplates());
 lookUpSizes();
 showAccess();
+showToken(() => lookUpSizes({ tokenChanged: true }));

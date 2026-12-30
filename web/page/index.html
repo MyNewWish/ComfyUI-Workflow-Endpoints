@@ -15,6 +15,7 @@
       <a href="#test">Test</a>
     </nav>
     <p id="access" class="hint" hidden><span id="access-text"></span> <button id="access-change" type="button"></button></p>
+    <p id="token" class="hint" hidden><span id="token-text"></span> <button id="token-change" type="button"></button></p>
   </header>
   <main>
     <section id="downloads" aria-label="Downloads" hidden>
@@ -118,6 +119,22 @@
         <button id="key-remove" type="button">Remove the key</button>
         <button id="key-cancel" type="button">Cancel</button>
         <button type="submit" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="token-dialog" aria-labelledby="token-title">
+    <form>
+      <h2 id="token-title">Hugging Face token</h2>
+      <p class="hint">Only models behind a licence need one. Create a token with read access under <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">Access Tokens</a>, and accept each model's licence with the same account.</p>
+      <p class="hint">A token pasted here is used instead of <code>HF_TOKEN</code>. ComfyUI keeps it in memory, so it survives a refresh of this page, but not a restart of ComfyUI. To keep one, set <code>HF_TOKEN</code> in the environment ComfyUI starts from. It is sent only to Hugging Face.</p>
+      <p id="token-insecure" class="error" hidden>This page is open over plain HTTP from another computer, so others on the network could read a token you paste.</p>
+      <label>Access token <input id="new-token" type="password" autocomplete="off" spellcheck="false" maxlength="500" required></label>
+      <p id="token-error" class="error" role="alert"></p>
+      <menu>
+        <button id="token-remove" type="button">Remove the pasted token</button>
+        <button id="token-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Use this token</button>
       </menu>
     </form>
   </dialog>

@@ -5,6 +5,7 @@ import os
 import shutil
 import threading
 from collections import namedtuple
+from pathlib import Path
 from unittest import mock
 
 from aiohttp import web
@@ -41,8 +42,10 @@ class FakeHuggingFace:
         self.ranges = True
         self.garbled = False  # answers with something that isn't HTTP
         self.gated = {}  # name: token that opens it
+        self.accounts = {}  # token: name of the account
         hub, cdn = web.Application(), web.Application()
         hub.router.add_get("/maker/repo/resolve/main/{name}", self._redirect)
+        hub.router.add_get("/api/whoami-v2", self._whoami)
         cdn.router.add_get("/cdn/{name}", self._file)
         self.server = TestServer(hub)
         self.cdn_server = TestServer(cdn)  # another host, as far as tokens are concerned
@@ -56,6 +59,15 @@ class FakeHuggingFace:
         await self.server.close()
         await self.cdn_server.close()
 
+    async def _whoami(self, request):
+        if self.garbled:
+            request.transport.write(b"nonsense\r\n\r\n")
+            request.transport.close()
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if token not in self.accounts:
+            raise web.HTTPUnauthorized()
+        return web.json_response({"name": self.accounts[token], "auth": {"accessToken": {"displayName": "secret name"}}})
+
     async def _redirect(self, request):
         name = request.match_info["name"]
         token = request.headers.get("Authorization")
@@ -64,7 +76,8 @@ class FakeHuggingFace:
             request.transport.write(b"nonsense\r\n\r\n")
             request.transport.close()
         if name in self.gated and token != f"Bearer {self.gated[name]}":
-            raise web.HTTPForbidden() if token else web.HTTPUnauthorized()
+            refusal = web.HTTPForbidden if token else web.HTTPUnauthorized
+            raise refusal(headers={"X-Error-Code": "GatedRepo"})
         if name not in self.files:
             raise web.HTTPNotFound()
         content = self.files[name]
@@ -394,7 +407,7 @@ class DownloadsTest(RouteTestCase):
         self.remote.files = {"a.safetensors": safetensors()}
         self.remote.gated = {"a.safetensors": "hf_other"}
 
-        for token, advice in ((None, "set HF_TOKEN"), ("hf_secret", "HF_TOKEN belongs to")):
+        for token, advice in ((None, "add an access token"), ("hf_secret", "your token belongs to")):
             if token:
                 os.environ["HF_TOKEN"] = token
             with self.assertLogs("workflow_endpoints") as logs:
@@ -408,6 +421,84 @@ class DownloadsTest(RouteTestCase):
             self.assertEqual(item["link"], "https://huggingface.co/maker/repo")
             self.assertNotIn("hf_secret", str(item) + str(logs.output))
         self.assertEqual(len(self.remote.hub_tokens), 2)  # asking again would not help
+
+    async def token(self, *new):
+        """What the page is told about the token, after setting a new one if given."""
+        if new:
+            response = await self.client.put(f"{ADMIN}/token", json={"token": new[0]})
+        else:
+            response = await self.client.get(f"{ADMIN}/token")
+        return response.status, await response.json()
+
+    async def test_the_page_says_whether_the_token_from_the_environment_works(self):
+        self.remote.accounts = {"hf_secret": "ada"}
+        nothing = {"source": None, "in_environment": False, "state": None, "account": None}
+        self.assertEqual(await self.token(), (200, nothing))
+
+        os.environ["HF_TOKEN"] = "hf_secret"
+        found = {"source": "environment", "in_environment": True, "state": "accepted", "account": "ada"}
+        self.assertEqual(await self.token(), (200, found))
+
+        os.environ["HF_TOKEN"] = "hf_old"
+        self.assertEqual(await self.token(), (200, {**found, "state": "rejected", "account": None}))
+
+    async def test_a_pasted_token_overrides_the_environment_until_it_is_removed(self):
+        os.environ["HF_TOKEN"] = "hf_secret"
+        self.remote.accounts = {"hf_secret": "ada", "hf_pasted": "grace"}
+        self.remote.files = {name: safetensors() for name in ("a.safetensors", "b.safetensors")}
+        self.add("one", model("a.safetensors"))
+        self.add("two", model("b.safetensors"))
+
+        pasted = {"source": "page", "in_environment": True, "state": "accepted", "account": "grace"}
+        self.assertEqual(await self.token(" hf_pasted\n"), (200, pasted))
+        self.assertEqual(await self.token(), (200, pasted))
+        await self.download("one")
+        await self.until("a.safetensors", "done")
+        status, body = await self.token(None)
+        self.assertEqual((status, body["source"], body["account"]), (200, "environment", "ada"))
+        await self.download("two")
+        await self.until("b.safetensors", "done")
+
+        self.assertEqual(self.remote.hub_tokens, ["Bearer hf_pasted", "Bearer hf_secret"])
+        self.assertEqual(self.remote.cdn_requests, [(None, None)] * 2)
+
+    async def test_a_pasted_token_is_not_saved_or_logged(self):
+        self.remote.garbled = True  # so it can't be checked, which must not stop anyone from using it
+
+        with self.assertLogs("workflow_endpoints", "DEBUG") as logs:
+            status, body = await self.token("hf_pasted")
+
+        self.assertEqual((status, body["source"], body["state"]), (200, "page", "unknown"))
+        saved = b"".join(f.read_bytes() for f in Path(self.host.directory).rglob("*") if f.is_file())
+        self.assertNotIn(b"hf_pasted", saved)
+        self.assertNotIn("hf_pasted", str(logs.output))
+
+    async def test_a_token_that_cannot_work_is_refused(self):
+        self.remote.accounts = {"hf_good": "ada"}
+        await self.token("hf_good")
+
+        for token in ("", "hf bad", "hf_b\nad", "hf_b\u00e4d", "x" * 501, 5, "hf_rejected"):
+            status, body = await self.token(token)
+            self.assertEqual((status, body["param"]), (400, "token"), token)
+            self.assertNotIn("hf_", str(body))
+
+        self.assertEqual((await self.token())[1]["account"], "ada")
+
+    async def test_templates_name_the_licences_to_accept(self):
+        self.remote.files = {"a.safetensors": safetensors(), "b.safetensors": safetensors()}
+        self.remote.gated = {"a.safetensors": "hf_good"}
+        self.remote.accounts = {"hf_good": "ada"}
+        self.add("gated", model("a.safetensors"))
+        self.add("open", model("b.safetensors"))
+
+        async def pages():
+            counts = await (await self.client.post(f"{ADMIN}/sizes")).json()
+            templates = (await (await self.client.get(f"{ADMIN}/templates")).json())["templates"]
+            return counts, {t["name"]: t["licence_pages"] for t in templates}
+
+        self.assertEqual(await pages(), ({"found": 1, "locked": 1}, {"gated": ["https://huggingface.co/maker/repo"], "open": []}))
+        await self.token("hf_good")
+        self.assertEqual(await pages(), ({"found": 1, "locked": 0}, {"gated": [], "open": []}))
 
     async def test_only_safetensors_from_hugging_face_are_offered(self):
         cases = {

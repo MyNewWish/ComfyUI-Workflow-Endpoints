@@ -40,6 +40,7 @@ class TemplatesTest(RouteTestCase):
                     "thumbnail": "/templates/tiny_image-1.webp",
                     "state": "ready",
                     "exposed": False,
+                    "licence_pages": [],
                     "models": [
                         {
                             "name": "tiny.safetensors",

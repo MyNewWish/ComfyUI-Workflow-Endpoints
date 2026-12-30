@@ -1,6 +1,6 @@
 {
  "title": "FLUX.2 [Klein] 9B Distilled: Edit with up to 6 Pictures",
- "description": "Changes the first picture as the prompt says, and takes an identity, outfit, style or background from up to 5 more. Name them image 1, image 2 and so on. More than 4 get less reliable. For non-commercial use only. Accept the licence on Hugging Face and set HF_TOKEN to download it.",
+ "description": "Changes the first picture as the prompt says, and takes an identity, outfit, style or background from up to 5 more. Name them image 1, image 2 and so on. More than 4 get less reliable. For non-commercial use only. Accept the licence on Hugging Face and add an access token to download it.",
  "category": "Image",
  "project": "comfy-gateway",
  "licence": "MIT",

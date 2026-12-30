@@ -1,6 +1,6 @@
 {
  "title": "FLUX 3 Image Klein Distilled: Edit with up to 6 Pictures",
- "description": "Changes the first picture as the prompt says, and takes content from up to 5 more. Name them image 1, image 2 and so on, and say what must stay the same. Accept the licence on Hugging Face and set HF_TOKEN to download it.",
+ "description": "Changes the first picture as the prompt says, and takes content from up to 5 more. Name them image 1, image 2 and so on, and say what must stay the same. Accept the licence on Hugging Face and add an access token to download it.",
  "category": "Image",
  "project": "comfy-gateway",
  "licence": "MIT",

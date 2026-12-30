@@ -61,6 +61,10 @@ class KeyRequest(BaseModel):
     key: str | None
 
 
+class TokenRequest(BaseModel):
+    token: StrictStr | None
+
+
 class DownloadRequest(BaseModel):
     template: str
 
