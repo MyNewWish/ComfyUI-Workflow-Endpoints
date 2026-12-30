@@ -122,6 +122,7 @@ class Store:
 def _upgrade_to_1(db):
     """Parameters got a kind, limits and a way to hide them, and jobs a run time."""
     with db:
+        db.execute("BEGIN")  # otherwise the new column would stay after a failure
         db.execute("ALTER TABLE jobs ADD COLUMN run_seconds REAL")
         for endpoint_id, text in db.execute("SELECT id, mapping FROM endpoints").fetchall():
             mapping = json.loads(text)

@@ -24,14 +24,16 @@ whenKeyIsNeeded(() => {
         return;
       }
       $("login-key").value = "";
-      $("login").close();
       signingIn = undefined;
+      $("login").close();
       resolve();
     };
   });
   return signingIn;
 });
-$("login").addEventListener("cancel", (event) => event.preventDefault()); // the page needs the key
+// The page needs the key, and a browser may close the dialog on Escape in spite of preventDefault.
+$("login").addEventListener("cancel", (event) => event.preventDefault());
+$("login").addEventListener("close", () => signingIn && $("login").showModal());
 
 export async function showAccess() {
   const { set } = await request("key");

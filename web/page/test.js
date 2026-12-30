@@ -10,6 +10,8 @@ const UNFINISHED = ["queued", "running"];
 
 let shown; // the endpoint in the form
 let job; // the job on the page
+let seedName; // of the job, because the endpoint may be edited while it runs
+let outOfDate; // whether the page shows something other than the status of the job
 let polling;
 
 /** Shows the form of an endpoint, or of the first one. */
@@ -20,7 +22,7 @@ export async function showTest(name) {
   } catch (error) {
     return say(`Endpoints could not be loaded. ${error.message}`);
   }
-  const endpoint = templates.find((template) => template.name === name) ?? templates[0];
+  const endpoint = templates.find((template) => template.name === (name ?? shown?.name)) ?? templates[0];
   $("test-form").hidden = !endpoint;
   if (!endpoint) return say("Nothing is exposed yet. Expose a template first.");
   say(name && endpoint.name !== name ? `There is no endpoint named ${name}.` : "");
@@ -92,9 +94,12 @@ $("test-form").noValidate = true; // the API checks the values, and its answer i
 $("test-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   showErrors(null);
+  const unreadable = [...$("test-fields").children].find((row) => row.field.validity.badInput);
+  if (unreadable) return showErrors({ param: unreadable.dataset.param, message: "This is not a number." });
   forgetJob();
   $("test-run").disabled = true;
   try {
+    seedName = shown.parameters.find((parameter) => parameter.kind === "seed")?.name;
     follow(await callApi(`templates/${encodeURIComponent(shown.name)}/jobs`, readForm()));
   } catch (error) {
     showErrors(error);
@@ -111,7 +116,7 @@ $("job-cancel").addEventListener("click", async () => {
     const answer = await callApi(`jobs/${id}/cancel`, {});
     if (job?.id === id) follow(answer);
   } catch (error) {
-    $("job-status").textContent = error.message;
+    say(error.message);
     $("job-cancel").disabled = false;
   }
 });
@@ -125,7 +130,7 @@ function forgetJob() {
 function follow(latest) {
   clearTimeout(polling);
   if (latest.id !== job?.id) $("job-cancel").disabled = false;
-  const news = latest.id !== job?.id || latest.status !== job.status;
+  const news = latest.id !== job?.id || latest.status !== job.status || outOfDate;
   job = latest;
   if (news) showJob();
   if (UNFINISHED.includes(job.status)) polling = setTimeout(() => poll(job.id), 1000);
@@ -137,19 +142,20 @@ async function poll(id) {
     if (job?.id === id) follow(latest);
   } catch (error) {
     if (job?.id !== id) return;
+    outOfDate = true;
     $("job-status").textContent = `The status can't be read. ${error.message}`;
     polling = setTimeout(() => poll(id), 3000);
   }
 }
 
 function showJob() {
+  outOfDate = false;
   $("job").hidden = false;
   $("job-status").textContent = job.error ? `Failed. ${job.error.message}` : STATUSES[job.status];
   $("job-status").classList.toggle("error", job.status === "failed");
   $("job-cancel").hidden = !UNFINISHED.includes(job.status);
   const details = [];
-  const seed = shown.parameters.find((parameter) => parameter.kind === "seed");
-  if (seed) details.push(`Seed ${job.parameters[seed.name]}`);
+  if (seedName) details.push(`Seed ${job.parameters[seedName]}`);
   if (job.run_seconds != null) details.push(`${job.run_seconds.toFixed(1)} seconds`);
   $("job-details").textContent = details.join(", ");
   const nothing = job.status === "succeeded" && !job.outputs.length && !job.texts.length;

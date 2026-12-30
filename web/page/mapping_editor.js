@@ -98,9 +98,12 @@ function targetRow(parameter, index) {
   });
 
   const convert = target.convert;
-  row.querySelector(".frames").hidden = convert?.to !== "frames";
-  if (convert?.to === "frames") {
+  const usesFps = parameters.some((other) => other.kind === "fps"); // which then sets the rate
+  row.querySelector(".frames").hidden = convert?.to !== "frames" || usesFps;
+  row.querySelector(".uses-fps").hidden = convert?.to !== "frames" || !usesFps;
+  if (convert?.to === "frames" && !usesFps) {
     const fps = row.querySelector(".fps");
+    fps.required = true;
     fps.value = convert.fps;
     fps.addEventListener("input", () => (convert.fps = readValue(fps)));
   }
@@ -155,11 +158,11 @@ function newName(text) {
 
 function typeOf(parameter) {
   if (parameter.kind) return options.kinds.find((kind) => kind.name === parameter.kind).type;
-  return find(parameter.targets[0])?.type;
+  return inputOf(parameter.targets[0])?.type;
 }
 
 function choicesFor(parameter) {
-  return find(parameter.targets[0])?.choices ?? [];
+  return inputOf(parameter.targets[0])?.choices ?? [];
 }
 
 function candidatesFor(parameter) {
@@ -180,7 +183,7 @@ function currentValue(target, input) {
   return Math.round((input.value / target.convert.fps) * 100) / 100;
 }
 
-function find(target) {
+function inputOf(target) {
   return options.inputs.find((input) => isSame(input, target));
 }
 

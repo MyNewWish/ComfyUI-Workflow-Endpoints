@@ -2,6 +2,7 @@
 
 import math
 import mimetypes
+from pathlib import PurePath
 from urllib.parse import quote
 
 from aiohttp import web
@@ -12,6 +13,14 @@ from .responses import PREFIX, reports_errors
 from .store import UNFINISHED
 
 MAX_WAIT = 300  # seconds
+
+# Python only knows these on some computers.
+_MEDIA_TYPES = {
+    ".flac": "audio/flac",
+    ".glb": "model/gltf-binary",
+    ".opus": "audio/ogg",
+    ".webp": "image/webp",
+}
 
 
 def add_api_routes(routes, endpoints, jobs):
@@ -99,4 +108,5 @@ def _public(job, request):
 
 
 def _content_type(filename):
-    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    known = _MEDIA_TYPES.get(PurePath(filename).suffix.lower())
+    return known or mimetypes.guess_type(filename)[0] or "application/octet-stream"

@@ -1,3 +1,4 @@
+import asyncio
 import re
 from pathlib import Path
 
@@ -77,6 +78,19 @@ class AccessTest(RouteTestCase):
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
         self.assertNotIn(KEY, cookie)
+
+    async def test_a_damaged_cookie_is_no_sign_in(self):
+        await self.set_key()
+        # As raw bytes, because the test client would clean them up.
+        reader, writer = await asyncio.open_connection(self.server.host, self.server.port)
+        self.addCleanup(writer.close)
+        cookie = b"Cookie: workflow_endpoints_session=\xff\xfe"
+        writer.write(f"GET {BASE}/admin/endpoints HTTP/1.1\r\nHost: x\r\nConnection: close\r\n".encode() + cookie + b"\r\n\r\n")
+
+        answer = await reader.read()
+
+        self.assertIn(b" 401 ", answer.splitlines()[0])
+        self.assertIn(b"api_key_required", answer)
 
     async def test_the_browser_that_sets_the_key_stays_signed_in(self):
         await self.set_key()

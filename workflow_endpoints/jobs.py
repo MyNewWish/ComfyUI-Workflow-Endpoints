@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from .endpoints import describe_errors
 from .errors import Refused, explain
-from .mapping import apply, refused_parameter, value_problem
+from .mapping import apply, public_parameters, public_path, refused_parameter, value_problem
 from .store import UNFINISHED, now
 
 log = logging.getLogger("workflow_endpoints")
@@ -148,9 +148,7 @@ class Jobs:
 
 def _values(mapping, given):
     """A value for each parameter that callers can set, by name, given or default."""
-    shown = [p for p in mapping["parameters"] if not p["hidden"]]
-    shared = {p["name"]: p for p in shown if p["kind"]}
-    extra = {p["name"]: p for p in shown if not p["kind"]}
+    shared, extra = ({p["name"]: p for p in group} for group in public_parameters(mapping))
     given = dict(given)
     given_extra = given.pop("extra", {}) if extra else {}
     if not isinstance(given_extra, dict):
@@ -181,7 +179,7 @@ def _random_seed(parameter):
 
 def _public_values(mapping, values):
     """The values in the shape callers send them."""
-    extra = {p["name"] for p in mapping["parameters"] if not p["kind"]} & values.keys()
+    extra = {p["name"] for p in public_parameters(mapping)[1]}
     shared = {name: value for name, value in values.items() if name not in extra}
     return {**shared, "extra": {name: values[name] for name in values if name in extra}} if extra else shared
 
@@ -191,7 +189,7 @@ def _refuse(errors, graph, mapping):
         return
     refused = refused_parameter(errors, mapping)
     if refused and not refused[0]["hidden"]:
-        name = refused[0]["name"] if refused[0]["kind"] else f"extra.{refused[0]['name']}"
+        name = public_path(refused[0])
         raise Refused(400, "invalid_parameter", f"ComfyUI refused {name}. {refused[1]}", name)
     raise Refused(422, "invalid_graph", f"ComfyUI can't run this endpoint. {describe_errors(errors, graph)}")
 

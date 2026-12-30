@@ -10,7 +10,8 @@ A mapping is a dict:
 
 A parameter's kind says what it means: one of PARAMETERS, or None for a setting
 that only this template has. Callers see the name, which the user can change. A
-hidden parameter always has its default. Minimum, maximum and hidden can be left out.
+hidden parameter always has its default. A suggestion leaves out minimum, maximum
+and hidden; a saved mapping has them all.
 
 A target is {node, input, convert}. Convert is left out unless a number is
 written to an input that takes integers:
@@ -50,6 +51,7 @@ PARAMETERS = {
 
 _RESERVED_NAMES = ("extra", "images", "videos", "audios", "mask", "model_3d")
 _ABOVE_ZERO = ("duration", "fps")
+_LARGEST = 1e100  # larger numbers overflow when they are multiplied
 _TYPES = {"INT": "integer", "FLOAT": "number", "STRING": "string", "BOOLEAN": "boolean", "COMBO": "choice"}
 
 
@@ -126,6 +128,8 @@ def value_problem(parameter, value):
     """What is wrong with a value for a parameter, such as "must be integer", or None."""
     if not _is_type(value, parameter["type"]):
         return f"must be {parameter['type']}"
+    if parameter["type"] == "number" and abs(value) > _LARGEST:
+        return "is too large"
     if parameter["kind"] in _ABOVE_ZERO and value <= 0:
         return "must be above 0"
     if parameter.get("minimum") is not None and value < parameter["minimum"]:
@@ -133,6 +137,17 @@ def value_problem(parameter, value):
     if parameter.get("maximum") is not None and value > parameter["maximum"]:
         return f"must be at most {parameter['maximum']}"
     return None
+
+
+def public_parameters(mapping):
+    """The parameters callers can set: the shared ones, and those that belong under extra."""
+    shown = [p for p in mapping["parameters"] if not p["hidden"]]
+    return [p for p in shown if p["kind"]], [p for p in shown if not p["kind"]]
+
+
+def public_path(parameter):
+    """What callers know a parameter as, such as "prompt" or "extra.shift"."""
+    return parameter["name"] if parameter["kind"] else f"extra.{parameter['name']}"
 
 
 def parameter_type(graph, definitions, parameter):

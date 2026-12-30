@@ -107,7 +107,7 @@ class Access:
         return hmac.new(bytes.fromhex(self._saved["hash"]), b"page session", hashlib.sha256).hexdigest()
 
     def _has_session(self, request):
-        return hmac.compare_digest(request.cookies.get(_COOKIE, "").encode(), self._session().encode())
+        return hmac.compare_digest(request.cookies.get(_COOKIE, "").encode("utf-8", "surrogateescape"), self._session().encode())
 
 
 def _key_in(request):

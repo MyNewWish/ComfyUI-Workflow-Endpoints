@@ -3,6 +3,7 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -357,6 +358,39 @@ class JobsTest(RouteTestCase):
 
         self.assertEqual((response.status, job["parameters"]), (202, {"seed": 3}))
         self.assertEqual(described["parameters"], [{"name": "seed", "kind": "seed", "type": "integer", "default": 7}])
+
+    async def test_an_interrupted_upgrade_is_done_again(self):
+        def change(*statements):
+            with closing(sqlite3.connect(Path(self.host.directory) / "workflow_endpoints.db")) as db, db:
+                for statement in statements:
+                    db.execute(*statement)
+
+        with closing(sqlite3.connect(Path(self.host.directory) / "workflow_endpoints.db")) as db:
+            mapping = db.execute("SELECT mapping FROM endpoints").fetchone()[0]
+        change(
+            ("ALTER TABLE jobs DROP COLUMN run_seconds",),
+            ("PRAGMA user_version = 0",),
+            ("UPDATE endpoints SET mapping = 'damaged'",),
+        )
+        with self.assertRaises(ValueError):
+            self.start_node()
+        change(("UPDATE endpoints SET mapping = ?", (mapping,)))
+
+        async with TestClient(TestServer(self.start_node())) as restarted:
+            response = await restarted.post(f"{API}/templates/tiny_image/jobs", json={})
+
+        self.assertEqual(response.status, 202)
+
+    async def test_media_types_do_not_depend_on_the_computer(self):
+        _, job = await self.submit()
+        names = ("a.flac", "b.opus", "c.webp", "d.glb")
+        self.finish(job["id"], {"6": result(*(self.save(name) for name in names))})
+
+        with patch("mimetypes.guess_type", return_value=(None, None)):
+            done = await self.until(job["id"], "succeeded")
+
+        types = [output["content_type"] for output in done["outputs"]]
+        self.assertEqual(types, ["audio/flac", "audio/ogg", "image/webp", "model/gltf-binary"])
 
     async def test_jobs_are_kept_and_unfinished_ones_fail_after_a_restart(self):
         _, finished = await self.submit()

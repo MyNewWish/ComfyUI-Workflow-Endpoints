@@ -250,7 +250,7 @@ One page at `/workflow-endpoints/`, opened from a ComfyUI menu button. Plain Jav
 ### Storage
 
 - Data lives in ComfyUI's user directory, not in the custom node folder, so reinstalling keeps it.
-- SQLite, through Python's `sqlite3`, holds endpoints and history.
+- SQLite, through Python's `sqlite3`, holds endpoints, history and settings.
 - History covers jobs made through our API, MCP and Test tab: parameters, seed, status, timing and output paths.
 
 ### Deleting

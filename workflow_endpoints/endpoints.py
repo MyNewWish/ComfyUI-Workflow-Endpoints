@@ -14,6 +14,7 @@ from .mapping import (
     input_specs,
     parameter_choices,
     parameter_type,
+    public_parameters,
     refused_parameter,
 )
 from .store import NameTaken, now
@@ -89,12 +90,12 @@ class Endpoints:
     def _describe(self, endpoint):
         graph, mapping = endpoint["graph"], endpoint["mapping"]
         definitions = self._definitions(graph)
-        shown = [p for p in mapping["parameters"] if not p["hidden"]]
+        shared, extra = public_parameters(mapping)
         return {
             "name": endpoint["name"],
             "task": mapping["task"],
-            "parameters": [_public_parameter(p, graph, definitions) for p in shown if p["kind"]],
-            "extra": [_public_parameter(p, graph, definitions) for p in shown if not p["kind"]],
+            "parameters": [_public_parameter(p, graph, definitions) for p in shared],
+            "extra": [_public_parameter(p, graph, definitions) for p in extra],
         }
 
     async def _checked(self, graph, mapping):
@@ -134,7 +135,7 @@ class Endpoints:
 
 
 def _cannot_run(errors, graph):
-    return Refused(422, "invalid_graph", f"ComfyUI can't run this template. {describe_errors(errors, graph)}")
+    return Refused(422, "invalid_graph", f"ComfyUI can't run this workflow. {describe_errors(errors, graph)}")
 
 
 def _options(graph, definitions):

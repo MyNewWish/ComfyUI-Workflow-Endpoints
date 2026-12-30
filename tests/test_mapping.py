@@ -222,7 +222,7 @@ class CandidatesTest(unittest.TestCase):
         self.assertEqual(
             found["inputs"][:5],
             [
-                {"node": "1", "title": "Tuning", "input": "shift", "type": "number", "value": 3.0, "minimum": 0.0, "maximum": 10.0},
+                {"node": "1", "title": "Tuning", "input": "shift", "type": "number", "value": 3.0},
                 {"node": "1", "title": "Tuning", "input": "mode", "type": "choice", "value": "fast", "choices": ["fast", "good"]},
                 {"node": "1", "title": "Tuning", "input": "tiled", "type": "boolean", "value": False},
                 {"node": "1", "title": "Tuning", "input": "look", "type": "choice", "value": "warm", "choices": ["warm", "cold"]},
@@ -429,6 +429,11 @@ class ValueProblemTest(unittest.TestCase):
         steps = {"name": "steps", "kind": "steps", "type": "integer", "minimum": 1, "maximum": 50}
         for value, problem in ((1, None), (50, None), (0, "must be at least 1"), (51, "must be at most 50"), (2.5, "must be integer"), (True, "must be integer")):
             self.assertEqual(value_problem(steps, value), problem)
+
+    def test_numbers_too_large_to_calculate_with(self):
+        for kind in ("duration", "fps", "cfg", None):
+            for value in (1e308, -1e308, 10**400):
+                self.assertIsNotNone(value_problem({"name": "x", "kind": kind, "type": "number"}, value))
 
     def test_a_duration_is_more_than_nothing(self):
         duration = {"name": "seconds", "kind": "duration", "type": "number"}

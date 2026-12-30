@@ -107,8 +107,6 @@ class _Search:
         value_type = input_type(self._graph, self._definitions, node_id, name)
         node = self._graph[node_id]
         found = {"node": node_id, "title": _title(node), "input": name, "type": value_type, "value": node["inputs"][name]}
-        if value_type in ("integer", "number"):
-            found.update({key: spec[1][short] for key, short in (("minimum", "min"), ("maximum", "max")) if short in spec[1]})
         if value_type == "choice":
             found["choices"] = choices(spec)
         if value_type == "integer":
