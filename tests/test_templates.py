@@ -1,19 +1,7 @@
-from aiohttp import web
-from aiohttp.test_utils import AioHTTPTestCase
-
-from tests.fakes import FakeHost, model, node
-from workflow_endpoints.http import add_routes
+from tests.fakes import RouteTestCase, model, node
 
 
-class TemplatesTest(AioHTTPTestCase):
-    async def get_application(self):
-        self.host = FakeHost()
-        routes = web.RouteTableDef()
-        add_routes(routes, self.host)
-        app = web.Application()
-        app.add_routes(routes)
-        return app
-
+class TemplatesTest(RouteTestCase):
     async def templates(self, **query):
         response = await self.client.get("/workflow-endpoints/admin/templates", params=query)
         self.assertEqual(response.status, 200)
@@ -24,8 +12,14 @@ class TemplatesTest(AioHTTPTestCase):
 
     async def test_lists_a_library_template_with_its_details(self):
         self.host.add_template(
-            "tiny_image", category="Image", title="Tiny Image", description="Makes a tiny image.", size=2048
+            "tiny_image",
+            node(1, models=[model("tiny.safetensors")]),
+            category="Image",
+            title="Tiny Image",
+            description="Makes a tiny image.",
+            size=2048,
         )
+        self.host.models.add(("checkpoints", "tiny.safetensors"))
         self.host.assets.add("tiny_image-1.webp")
 
         self.assertEqual(
@@ -40,7 +34,7 @@ class TemplatesTest(AioHTTPTestCase):
                     "size_bytes": 2048,
                     "thumbnail": "/templates/tiny_image-1.webp",
                     "state": "ready",
-                    "models": [],
+                    "models": [{"name": "tiny.safetensors", "directory": "checkpoints", "installed": True}],
                 }
             ],
         )
@@ -55,12 +49,19 @@ class TemplatesTest(AioHTTPTestCase):
         self.assertEqual(await self.names(), ["open"])
 
     async def test_unknown_size_and_missing_thumbnail_are_null(self):
-        self.host.add_template("no_size")
-        self.host.add_template("zero_size", size=0)
+        self.host.add_template("no_size", node(1, models=[model("a.safetensors")]))
+        self.host.add_template("zero_size", node(1, models=[model("a.safetensors")]), size=0)
 
         for template in await self.templates():
             self.assertIsNone(template["size_bytes"])
             self.assertIsNone(template["thumbnail"])
+
+    async def test_a_template_without_models_needs_no_download(self):
+        self.host.add_template("no_models")
+
+        template = (await self.templates())[0]
+        self.assertEqual(template["size_bytes"], 0)
+        self.assertEqual(template["state"], "ready")
 
     async def test_an_audio_preview_is_not_offered_as_a_thumbnail(self):
         self.host.add_template("song", mediaSubtype="mp3")

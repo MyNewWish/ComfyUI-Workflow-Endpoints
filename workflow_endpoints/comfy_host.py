@@ -7,7 +7,6 @@ import json
 from functools import cached_property
 
 import folder_paths
-from comfyui_workflow_templates import get_asset_path, iter_templates
 from server import PromptServer
 
 from .http import add_routes
@@ -22,9 +21,9 @@ class ComfyHost:
         """An official template as an editor workflow."""
         return self._read_json(f"{name}.json")
 
-    def library_has_asset(self, filename):
-        """Whether ComfyUI serves this file under /templates/."""
-        return filename in self._library_assets
+    def library_asset_url(self, filename):
+        """Where ComfyUI serves a file of the templates package, or None."""
+        return f"/templates/{filename}" if filename in self._library_assets else None
 
     def has_model(self, directory, name):
         """Whether ComfyUI finds this model, including in extra model paths."""
@@ -36,6 +35,10 @@ class ComfyHost:
 
     @cached_property
     def _library_assets(self):
+        # Imported here so that a missing package is reported on the page
+        # instead of stopping the node from loading.
+        from comfyui_workflow_templates import get_asset_path, iter_templates
+
         paths = {}
         for template in iter_templates():
             for asset in template.assets:

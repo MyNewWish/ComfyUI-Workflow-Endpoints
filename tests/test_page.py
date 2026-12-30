@@ -1,20 +1,9 @@
 import re
 
-from aiohttp import web
-from aiohttp.test_utils import AioHTTPTestCase
-
-from tests.fakes import FakeHost
-from workflow_endpoints.http import add_routes
+from tests.fakes import RouteTestCase
 
 
-class PageTest(AioHTTPTestCase):
-    async def get_application(self):
-        routes = web.RouteTableDef()
-        add_routes(routes, FakeHost())
-        app = web.Application()
-        app.add_routes(routes)
-        return app
-
+class PageTest(RouteTestCase):
     async def test_opens_with_or_without_the_trailing_slash(self):
         for path in ("/workflow-endpoints", "/workflow-endpoints/"):
             response = await self.client.get(path)

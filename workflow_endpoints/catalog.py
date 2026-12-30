@@ -46,7 +46,7 @@ class LibraryTemplates:
             "title": entry.get("title") or name,
             "description": entry.get("description") or "",
             "category": category,
-            "size_bytes": entry.get("size") or None,
+            "size_bytes": (entry.get("size") or None) if models else 0,
             "thumbnail": self._thumbnail(entry),
             "state": _state(models),
             "models": models,
@@ -55,15 +55,12 @@ class LibraryTemplates:
     def _required_models(self, name):
         # The package can't change while ComfyUI runs, so each file is read once.
         if name not in self._models_by_template:
-            self._models_by_template[name] = _required_models(self._host.library_workflow(name))
+            self._models_by_template[name] = _models_that_run(self._host.library_workflow(name))
         return self._models_by_template[name]
 
     def _thumbnail(self, entry):
         kind = entry.get("mediaSubtype")
-        filename = f"{entry['name']}-1.{kind}"
-        if kind in IMAGE_TYPES and self._host.library_has_asset(filename):
-            return f"/templates/{filename}"
-        return None
+        return self._host.library_asset_url(f"{entry['name']}-1.{kind}") if kind in IMAGE_TYPES else None
 
 
 def _state(models):
@@ -73,7 +70,7 @@ def _state(models):
     return "partly_installed" if installed else "not_installed"
 
 
-def _required_models(workflow):
+def _models_that_run(workflow):
     """The (directory, filename) of each model the workflow loads when it runs."""
     subgraphs = {s["id"]: s for s in workflow.get("definitions", {}).get("subgraphs", [])}
     found = {}
@@ -91,6 +88,16 @@ def _active_nodes(nodes, subgraphs):
             yield from _active_nodes(subgraphs[node["type"]]["nodes"], subgraphs)
         else:
             yield node
+
+
+def search(templates, category="", text=""):
+    """The templates in a category whose title or name contains the text."""
+    text = text.strip().lower()
+    return [
+        t
+        for t in templates
+        if (not category or t["category"] == category) and (text in t["title"].lower() or text in t["name"].lower())
+    ]
 
 
 def _is_eligible(entry):

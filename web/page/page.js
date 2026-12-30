@@ -1,9 +1,9 @@
 const $ = (id) => document.getElementById(id);
 
 const STATES = {
-  ready: "Models installed",
-  partly_installed: "Some models missing",
-  not_installed: "Models not installed",
+  ready: "Ready",
+  partly_installed: "Partly installed",
+  not_installed: "Not installed",
 };
 
 let latest = 0;
@@ -52,9 +52,9 @@ function card(template) {
   set("h2", template.title);
   item.querySelector("h2").title = template.name;
   set(".category", template.category);
-  set(".size", template.size_bytes ? formatSize(template.size_bytes) : "Size unknown");
+  set(".size", formatSize(template.size_bytes));
   set(".description", template.description);
-  set(".state", template.models.length ? STATES[template.state] : "No models needed");
+  set(".state", STATES[template.state]);
   item.querySelector(".state").dataset.state = template.state;
   if (template.thumbnail) {
     const image = new Image();
@@ -81,6 +81,8 @@ function showModels(details, models) {
 }
 
 function formatSize(bytes) {
+  if (bytes === null) return "Size unknown";
+  if (bytes === 0) return "No models needed";
   const gb = bytes / 1e9;
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }

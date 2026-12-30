@@ -4,6 +4,23 @@ Everything here is made up. No official template is used, because they change
 all the time.
 """
 
+from aiohttp import web
+from aiohttp.test_utils import AioHTTPTestCase
+
+from workflow_endpoints.http import add_routes
+
+
+class RouteTestCase(AioHTTPTestCase):
+    """Calls the node's HTTP routes, with self.host standing in for ComfyUI."""
+
+    async def get_application(self):
+        self.host = FakeHost()
+        routes = web.RouteTableDef()
+        add_routes(routes, self.host)
+        app = web.Application()
+        app.add_routes(routes)
+        return app
+
 
 def model(name, directory="checkpoints"):
     return {"name": name, "directory": directory, "url": f"https://huggingface.co/x/y/resolve/main/{name}"}
@@ -49,8 +66,8 @@ class FakeHost:
             raise FileNotFoundError(name)
         return self.workflows[name]
 
-    def library_has_asset(self, filename):
-        return filename in self.assets
+    def library_asset_url(self, filename):
+        return f"/templates/{filename}" if filename in self.assets else None
 
     def has_model(self, directory, name):
         return (directory, name) in self.models

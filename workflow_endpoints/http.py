@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .catalog import LibraryTemplates, LibraryUnavailable
+from .catalog import LibraryTemplates, LibraryUnavailable, search
 
 log = logging.getLogger("workflow_endpoints")
 
@@ -47,13 +47,8 @@ def add_routes(routes, host):
                 "The ComfyUI templates package can't be read. Reinstall ComfyUI's requirements, then restart ComfyUI.",
             )
         categories = list(dict.fromkeys(t["category"] for t in templates))
-        category = request.query.get("category")
-        search = request.query.get("search", "").strip().lower()
-        if category:
-            templates = [t for t in templates if t["category"] == category]
-        if search:
-            templates = [t for t in templates if search in t["title"].lower() or search in t["name"].lower()]
-        return web.json_response({"categories": categories, "templates": templates})
+        matches = search(templates, request.query.get("category", ""), request.query.get("search", ""))
+        return web.json_response({"categories": categories, "templates": matches})
 
 
 def _page_file(name):
