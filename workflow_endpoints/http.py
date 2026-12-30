@@ -95,8 +95,8 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDE
             for t in found
         ]
         categories = list(dict.fromkeys(t["category"] for t in found))
-        category, text, source = (request.query.get(name, "") for name in ("category", "search", "source"))
-        matches = search(found, category, text, source)
+        filters = [request.query.get(name, "") for name in ("category", "search", "source", "state")]
+        matches = search(found, *filters)
         return web.json_response({"categories": categories, "templates": matches})
 
     @routes.post(PREFIX + "/admin/sizes")

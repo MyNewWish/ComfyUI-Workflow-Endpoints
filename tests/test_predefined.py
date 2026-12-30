@@ -169,6 +169,8 @@ class UseTest(PredefinedTestCase):
         await self.ship()
 
         self.assertEqual((await self.templates())[0]["missing_nodes"], ["MadeUpFuture"])
+        for state in ("ready", "partly_installed", "not_installed"):
+            self.assertEqual(await self.templates(f"?state={state}"), [])
         status, body = await self.call("POST", "/admin/suggestions", {"template": NAME})
         self.assertEqual((status, body["code"]), (409, "nodes_missing"))
         self.assertIn("MadeUpFuture", body["message"])

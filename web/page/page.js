@@ -26,7 +26,7 @@ async function loadTemplates({ keepMessage = false } = {}) {
   const mine = ++latest;
   const query = new URLSearchParams();
   if ($("search").value.trim()) query.set("search", $("search").value.trim());
-  for (const id of ["category", "source"]) if ($(id).value) query.set(id, $(id).value);
+  for (const id of ["category", "source", "state"]) if ($(id).value) query.set(id, $(id).value);
   try {
     const body = await request(`templates?${query}`);
     if (mine !== latest) return; // a newer search has started
@@ -55,7 +55,7 @@ function showCategories(categories) {
 function showTemplates(templates, keepMessage) {
   $("count").textContent = templates.length === 1 ? "1 template" : `${templates.length} templates`;
   $("machine").textContent = templates.length ? describeMachine(templates[0].fit.machine) : "";
-  if (!keepMessage || !templates.length) showMessage(templates.length ? "" : "No templates match. Try another search, category or source.");
+  if (!keepMessage || !templates.length) showMessage(templates.length ? "" : "No templates match. Try another search, category, source or status.");
   $("templates").replaceChildren(...templates.map(card));
 }
 
@@ -217,7 +217,7 @@ $("search").addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => loadTemplates(), 200);
 });
-for (const id of ["category", "source"]) $(id).addEventListener("change", () => loadTemplates());
+for (const id of ["category", "source", "state"]) $(id).addEventListener("change", () => loadTemplates());
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   loadTemplates();

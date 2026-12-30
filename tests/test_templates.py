@@ -175,6 +175,17 @@ class TemplatesTest(RouteTestCase):
         self.assertEqual(await self.names(search=" DOG "), ["image_dog"])
         self.assertEqual(await self.names(search="cat"), [])
 
+    async def test_filters_by_state(self):
+        self.host.add_template("whole", node(1, models=[model("a.safetensors")]))
+        self.host.add_template("half", node(1, models=[model("a.safetensors")]), node(2, models=[model("b.safetensors")]))
+        self.host.add_template("none", node(1, models=[model("b.safetensors")]))
+        self.host.models.add(("checkpoints", "a.safetensors"))
+
+        self.assertEqual(await self.names(state="ready"), ["whole"])
+        self.assertEqual(await self.names(state="partly_installed"), ["half"])
+        self.assertEqual(await self.names(state="not_installed"), ["none"])
+        self.assertEqual(await self.names(state="ready", search="half"), [])
+
     async def test_offers_every_category_that_has_usable_templates(self):
         self.host.add_template("photo", category="Image")
         self.host.add_template("clip", category="Video")

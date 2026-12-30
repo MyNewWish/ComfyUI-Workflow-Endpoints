@@ -197,14 +197,18 @@ def _active_nodes(nodes, subgraphs):
             yield node
 
 
-def search(templates, category="", text="", source=""):
-    """The templates of a source and a category whose title or name contains the text."""
+def search(templates, category="", text="", source="", state=""):
+    """The templates of a source, a category and a state whose title or name contains the text.
+
+    Those that need nodes ComfyUI doesn't have are in no state, as they can't be used.
+    """
     text = text.strip().lower()
     return [
         t
         for t in templates
         if (not category or t["category"] == category)
         and (not source or t["source"] == source)
+        and (not state or (t["state"] == state and not t["missing_nodes"]))
         and (text in t["title"].lower() or text in t["name"].lower())
     ]
 
