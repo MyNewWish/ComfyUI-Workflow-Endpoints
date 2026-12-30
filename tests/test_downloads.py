@@ -1,11 +1,14 @@
 import asyncio
 import hashlib
 import json
+import os
+import shutil
 import threading
+from collections import namedtuple
 from unittest import mock
 
 from aiohttp import web
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestClient, TestServer
 
 from tests.fakes import RouteTestCase, node
 
@@ -31,28 +34,60 @@ class FakeHuggingFace:
         self.requests = []
         self.gate = asyncio.Event()  # files are held back half-way until this is set
         self.gate.set()
-        app = web.Application()
-        app.router.add_get("/maker/repo/resolve/main/{name}", self._redirect)
-        app.router.add_get("/cdn/{name}", self._file)
-        self.server = TestServer(app)
+        self.cdn_requests = []  # (Range, Authorization) of each request for a file's content
+        self.hub_tokens = []  # Authorization of each request to Hugging Face itself
+        self.drops = 0  # how many times the connection is cut half-way
+        self.ranges = True
+        self.gated = {}  # name: token that opens it
+        hub, cdn = web.Application(), web.Application()
+        hub.router.add_get("/maker/repo/resolve/main/{name}", self._redirect)
+        cdn.router.add_get("/cdn/{name}", self._file)
+        self.server = TestServer(hub)
+        self.cdn_server = TestServer(cdn)  # another host, as far as tokens are concerned
+
+    async def start(self):
+        await self.server.start_server()
+        await self.cdn_server.start_server()
+        self.cdn = str(self.cdn_server.make_url("")).rstrip("/")
+
+    async def stop(self):
+        await self.server.close()
+        await self.cdn_server.close()
 
     async def _redirect(self, request):
         name = request.match_info["name"]
+        token = request.headers.get("Authorization")
+        self.hub_tokens.append(token)
+        if name in self.gated and token != f"Bearer {self.gated[name]}":
+            raise web.HTTPForbidden() if token else web.HTTPUnauthorized()
         if name not in self.files:
             raise web.HTTPNotFound()
         content = self.files[name]
         etag = self.sha256.get(name, hashlib.sha256(content).hexdigest())
-        headers = {"X-Linked-Size": str(len(content)), "X-Linked-Etag": f'"{etag}"', "Location": f"/cdn/{name}"}
+        headers = {"X-Linked-Size": str(len(content)), "X-Linked-Etag": f'"{etag}"', "Location": f"{self.cdn}/cdn/{name}"}
         return web.Response(status=302, headers=headers)
 
     async def _file(self, request):
         name = request.match_info["name"]
         self.requests.append(name)
         content = self.files[name]
-        response = web.StreamResponse(headers={"Content-Length": str(len(content))})
+        wanted = request.headers.get("Range")
+        self.cdn_requests.append((wanted, request.headers.get("Authorization")))
+        headers, status = {}, 200
+        if wanted and self.ranges:
+            start = int(wanted.removeprefix("bytes=").removesuffix("-"))
+            status = 206
+            headers["Content-Range"] = f"bytes {start}-{len(content) - 1}/{len(content)}"
+            content = content[start:]
+        response = web.StreamResponse(status=status, headers={"Content-Length": str(len(content)), **headers})
         await response.prepare(request)
         half = len(content) // 2
         await response.write(content[:half])
+        if self.drops:
+            self.drops -= 1
+            await asyncio.sleep(0.05)  # so that the first half arrives
+            request.transport.close()
+            return response
         await self.gate.wait()
         await response.write(content[half:])
         return response
@@ -61,8 +96,12 @@ class FakeHuggingFace:
 class DownloadsTest(RouteTestCase):
     async def asyncSetUp(self):
         self.remote = FakeHuggingFace()
-        await self.remote.server.start_server()
-        self.addAsyncCleanup(self.remote.server.close)
+        await self.remote.start()
+        self.addAsyncCleanup(self.remote.stop)
+        for change in (mock.patch("workflow_endpoints.downloads.RETRY_DELAYS", (0, 0, 0)), mock.patch.dict(os.environ)):
+            change.start()
+            self.addCleanup(change.stop)
+        os.environ.pop("HF_TOKEN", None)
         self.hugging_face = str(self.remote.server.make_url("")).rstrip("/")
         await super().asyncSetUp()
 
@@ -218,6 +257,124 @@ class DownloadsTest(RouteTestCase):
 
         self.assertIn("404", (await self.until("gone.safetensors", "failed"))["error"])
         await self.until("b.safetensors", "done")
+
+    async def interrupted(self, content):
+        """A download that gave up half-way, leaving the first half behind."""
+        self.add("big", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": content}
+        self.remote.drops = 4
+        await self.download("big")
+        return await self.until("a.safetensors", "failed")
+
+    async def test_a_dropped_connection_is_resumed(self):
+        self.add("big", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        self.remote.drops = 2
+
+        await self.download("big")
+        await self.until("a.safetensors", "done")
+
+        ranges = [wanted for wanted, _ in self.remote.cdn_requests]
+        half = len(safetensors()) // 2
+        self.assertEqual(ranges[:2], [None, f"bytes={half}-"])
+        self.assertEqual(len(ranges), 3)
+        self.assertEqual((self.host.model_folder("checkpoints") / "a.safetensors").read_bytes(), safetensors())
+
+    async def test_giving_up_keeps_what_arrived_and_the_next_try_continues_after_a_restart(self):
+        content = safetensors(100_000)
+        with mock.patch("workflow_endpoints.downloads.RETRY_DELAYS", ()):
+            failed = await self.interrupted(content)
+        self.assertIn("continue", failed["error"])
+        self.assertEqual((await self.template("big"))["state"], "not_installed")
+        self.remote.drops = 0
+        self.remote.cdn_requests.clear()
+
+        async with TestClient(TestServer(self.start_node())) as restarted:
+            await restarted.post(f"{ADMIN}/downloads", json={"template": "big"})
+            while (await self.template("big"))["state"] != "ready":
+                await asyncio.sleep(0.01)
+
+        self.assertEqual(self.remote.cdn_requests, [(f"bytes={len(content) // 2}-", None)])
+        self.assertEqual(self.files(), ["a.safetensors"])
+        self.assertEqual((self.host.model_folder("checkpoints") / "a.safetensors").read_bytes(), content)
+
+    async def test_a_file_that_changed_meanwhile_starts_again(self):
+        with mock.patch("workflow_endpoints.downloads.RETRY_DELAYS", ()):
+            await self.interrupted(safetensors())
+        self.remote.drops = 0
+        self.remote.files = {"a.safetensors": safetensors(6000)}
+        self.remote.cdn_requests.clear()
+
+        await self.download("big")
+        await self.until("a.safetensors", "done")
+
+        self.assertEqual(self.remote.cdn_requests, [(None, None)])
+        self.assertEqual(self.files(), ["a.safetensors"])
+
+    async def test_a_server_that_cannot_resume_sends_the_whole_file(self):
+        self.add("big", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        self.remote.drops, self.remote.ranges = 1, False
+
+        await self.download("big")
+        await self.until("a.safetensors", "done")
+
+        self.assertEqual((self.host.model_folder("checkpoints") / "a.safetensors").read_bytes(), safetensors())
+
+    async def test_retries_are_limited_when_nothing_arrives(self):
+        self.add("big", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        with mock.patch.object(self.remote, "cdn", "http://127.0.0.1:9"):
+            await self.download("big")
+            failed = await self.until("a.safetensors", "failed")
+
+        self.assertIn("connection", failed["error"])
+        self.assertEqual(len(self.remote.hub_tokens), 4)  # the first try and three more
+
+    async def test_a_file_that_does_not_fit_is_not_started(self):
+        self.add("big", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors(3_000_000)}
+        usage = namedtuple("usage", "total used free")(10, 9, 2_000_000)
+
+        with mock.patch.object(shutil, "disk_usage", return_value=usage):
+            await self.download("big")
+            failed = await self.until("a.safetensors", "failed")
+
+        self.assertIn("needs 3 MB", failed["error"])
+        self.assertIn("2 MB", failed["error"])
+        self.assertEqual((self.remote.requests, self.files()), ([], []))
+
+    async def test_a_token_opens_gated_files_and_stays_with_hugging_face(self):
+        os.environ["HF_TOKEN"] = "hf_secret"
+        self.add("gated", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        self.remote.gated = {"a.safetensors": "hf_secret"}
+
+        await self.download("gated")
+        await self.until("a.safetensors", "done")
+
+        self.assertEqual(self.remote.hub_tokens, ["Bearer hf_secret"])
+        self.assertEqual(self.remote.cdn_requests, [(None, None)])
+
+    async def test_a_gated_file_without_access_says_what_to_do(self):
+        self.add("gated", model("a.safetensors"))
+        self.remote.files = {"a.safetensors": safetensors()}
+        self.remote.gated = {"a.safetensors": "hf_other"}
+
+        for token, advice in ((None, "set HF_TOKEN"), ("hf_secret", "HF_TOKEN belongs to")):
+            if token:
+                os.environ["HF_TOKEN"] = token
+            with self.assertLogs("workflow_endpoints") as logs:
+                await self.download("gated")
+                while True:
+                    item = (await self.downloads())["a.safetensors"]
+                    if item["state"] == "failed":
+                        break
+                    await asyncio.sleep(0.01)
+            self.assertIn(advice, item["error"])
+            self.assertEqual(item["link"], "https://huggingface.co/maker/repo")
+            self.assertNotIn("hf_secret", str(item) + str(logs.output))
+        self.assertEqual(len(self.remote.hub_tokens), 2)  # asking again would not help
 
     async def test_only_safetensors_from_hugging_face_are_offered(self):
         cases = {

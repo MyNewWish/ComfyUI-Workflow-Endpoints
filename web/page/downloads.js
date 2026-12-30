@@ -89,6 +89,14 @@ function newRow(key, item) {
 function fillRow(row, item) {
   row.querySelector("progress").value = fraction(item);
   row.querySelector(".status").textContent = status(item);
+  if (item.link) {
+    const link = document.createElement("a");
+    link.href = item.link;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Open the model's page";
+    row.querySelector(".status").append(" ", link);
+  }
   row.querySelector(".status").classList.toggle("error", item.state === "failed");
   row.querySelector("button").hidden = !ACTIVE.includes(item.state);
   return row;

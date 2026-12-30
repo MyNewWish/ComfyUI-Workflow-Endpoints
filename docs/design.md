@@ -86,7 +86,7 @@ Checked on 2026-12-29 against ComfyUI 0.47.0 with templates package 0.11.126, ex
 - Sources are the URLs embedded in the template, limited to Hugging Face and `.safetensors`.
 - A template that needs any other file type can't be installed by us. The reason is shown. If the user supplies the files, they can continue.
 - Files download to a temporary name and are moved into place only after checks pass: size, safetensors header, and SHA-256 when Hugging Face provides one.
-- Free disk space is checked first. Interrupted downloads resume. One download runs at a time by default.
+- Free disk space is checked first. Interrupted downloads resume, unless the user cancels or the remote file has changed. One download runs at a time by default.
 - A file shared by several templates is downloaded once.
 - A model with the same name in a subfolder counts as installed. The page shows where it was found, and Expose uses that path.
 - The target folder must resolve inside a model folder ComfyUI knows about.

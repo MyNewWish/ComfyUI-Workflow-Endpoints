@@ -1,11 +1,15 @@
 """Downloading models from Hugging Face, one file at a time."""
 
 import asyncio
+import glob
 import hashlib
 import json
 import logging
 import os
 import re
+import shutil
+from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -19,6 +23,8 @@ HUGGING_FACE = "https://huggingface.co"
 ACTIVE = ("queued", "downloading")
 
 _FILE_PATH = re.compile(r"/[^/]+/[^/]+/resolve/[^/]+/.+\.safetensors")
+RETRY_DELAYS = (1, 5, 15)  # seconds
+
 _REDIRECTS = (301, 302, 303, 307, 308)
 _CHUNK = 4 * 1024 * 1024
 _MAX_HEADER = 100_000_000  # the limit of the safetensors format
@@ -26,7 +32,15 @@ _TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=60)
 
 
 class DownloadFailed(Exception):
-    """A download that can't be completed, with a reason for the user."""
+    """A download that can't be completed, with a reason for the user and maybe a page that helps."""
+
+    def __init__(self, message, link=None):
+        super().__init__(message)
+        self.link = link
+
+
+class _Temporary(Exception):
+    """A failure that may not happen again."""
 
 
 def is_safe_name(name):
@@ -76,6 +90,7 @@ class Downloads:
                 "received": 0,
                 "total": None,
                 "error": None,
+                "link": None,
             }
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._work())
@@ -88,6 +103,8 @@ class Downloads:
         item["state"] = "cancelled"
         if running:
             self._transfer.cancel()
+        else:
+            _discard_partials(self._target(item))
 
     async def _work(self):
         while item := next((i for i in self._items.values() if i["state"] == "queued"), None):
@@ -99,63 +116,179 @@ class Downloads:
             except asyncio.CancelledError:
                 if item["state"] != "cancelled":
                     raise  # ComfyUI is stopping
+                _discard_partials(self._target(item))
             except Exception as error:
                 item["state"] = "failed"
                 item["error"] = _reason(error)
+                item["link"] = getattr(error, "link", None)
                 log.warning("Download of %a failed: %a", item["name"], error)
 
+    def _target(self, item):
+        return self._host.model_folder(item["directory"]) / item["name"]
+
     async def _download(self, item):
+        target = self._target(item)
         # It may have been added by hand while it was queued.
         if await asyncio.to_thread(self._host.find_model, item["directory"], item["name"]):
+            _discard_partials(target)
             return
-        target = self._host.model_folder(item["directory"]) / item["name"]
-        # Not a model file name, so it doesn't count as installed.
-        partial = target.with_name(target.name + ".partial")
         target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with open(partial, "wb") as file:
-                sha256, expected = await self._receive(item, file)
-            if expected and sha256 != expected:
-                raise DownloadFailed("The file's checksum doesn't match the one on Hugging Face. Try again.")
-            if not await _in_thread(_is_safetensors, partial):
-                raise DownloadFailed("The file is not a valid safetensors file.")
-            # Nothing is awaited from here on, so a cancelled download can't be installed.
-            if not target.exists():  # keep a file the user added meanwhile
-                os.rename(partial, target)
-        finally:
-            partial.unlink(missing_ok=True)
+        received = await self._receive_with_retries(item, target)
+        problem = None
+        if item["total"] not in (None, item["received"]):
+            problem = "The file is not the size Hugging Face gives. Try again."
+        elif received.expected_sha256 not in (None, received.sha256):
+            problem = "The file's checksum doesn't match the one on Hugging Face. Try again."
+        elif not await _in_thread(_is_safetensors, received.path):
+            problem = "The file is not a valid safetensors file."
+        if problem:
+            received.path.unlink()
+            raise DownloadFailed(problem)
+        # Nothing is awaited from here on, so a cancelled download can't be installed.
+        if target.exists():  # keep a file the user added meanwhile
+            received.path.unlink()
+        else:
+            os.rename(received.path, target)
 
-    async def _receive(self, item, file):
-        """Save the file. Returns its SHA-256 and the one Hugging Face gives, if any."""
+    async def _receive_with_retries(self, item, target):
+        """Gives up after several failures in a row without any progress."""
+        failures = furthest = 0
+        while True:
+            try:
+                return await self._receive(item, target)
+            except (aiohttp.ClientError, asyncio.TimeoutError, _Temporary) as error:
+                if item["received"] > furthest:
+                    failures, furthest = 0, item["received"]
+                if failures >= len(RETRY_DELAYS):
+                    raise
+                log.info("Download of %a was interrupted and will continue: %a", item["name"], error)
+                await asyncio.sleep(RETRY_DELAYS[failures])
+                failures += 1
+
+    async def _receive(self, item, target):
+        """Fetch what is still missing of a file."""
         url = self._hugging_face.join(URL(urlsplit(item["url"]).path, encoded=True))
-        headers = {"Accept-Encoding": "identity"}
-        size = expected = None
-        async with aiohttp.ClientSession(timeout=_TIMEOUT, headers=headers, read_bufsize=_CHUNK, trust_env=True) as session:
+        remote = _Remote()
+        partial, digest, start = _partial(target), hashlib.sha256(), 0
+        async with aiohttp.ClientSession(timeout=_TIMEOUT, read_bufsize=_CHUNK, trust_env=True) as session:
             for _ in range(10):
-                async with session.get(url, allow_redirects=False) as response:
-                    if url.origin() == self._hugging_face.origin():
-                        size = int(response.headers.get("X-Linked-Size", 0)) or size
-                        expected = _sha256_in(response.headers.get("X-Linked-Etag", "")) or expected
+                at_hugging_face = url.origin() == self._hugging_face.origin()
+                headers = {"Accept-Encoding": "identity"}
+                if at_hugging_face:
+                    headers.update(_authorization())
+                if start:
+                    headers["Range"] = f"bytes={start}-"
+                async with session.get(url, headers=headers, allow_redirects=False) as response:
+                    if at_hugging_face:
+                        remote.read(response)
                     if response.status in _REDIRECTS:
                         url = url.join(URL(response.headers["Location"], encoded=True))
                         if url.scheme != self._hugging_face.scheme:
                             raise DownloadFailed("Hugging Face sent an insecure link.")
-                        continue
-                    if response.status in (401, 403):
-                        raise DownloadFailed("Hugging Face only gives this file to accounts with access. Add it to the folder yourself.")
-                    if response.status != 200:
-                        raise DownloadFailed(f"Hugging Face answered with status {response.status}.")
-                    item["total"] = size or response.content_length
-                    sha256 = await _save(response, file, item)
-                    if item["total"] not in (None, item["received"]):
-                        raise DownloadFailed("The file is not the size Hugging Face gives. Try again.")
-                    return sha256, expected
+                    elif response.status not in (200, 206):
+                        if response.status == 416:
+                            _discard_partials(target)
+                        raise _failure(response.status, at_hugging_face, item["url"])
+                    else:
+                        if response.status == 200:
+                            start, digest = 0, hashlib.sha256()  # the whole file, even if only the rest was asked for
+                        elif not response.headers.get("Content-Range", "").startswith(f"bytes {start}-"):
+                            _discard_partials(target)
+                            raise _Temporary("The server sent another part of the file than was asked for.")
+                        item["received"], item["total"] = start, remote.size or response.content_length
+                        _check_space(target, item["total"], start)
+                        with open(partial, "ab" if start else "wb") as file:
+                            await _save(response, file, digest, item)
+                        return _Received(partial, digest.hexdigest(), remote.sha256)
+                if remote.version and partial != _partial(target, remote.version):
+                    partial = _partial(target, remote.version)
+                    _discard_partials(target, keep=partial)
+                    start = partial.stat().st_size if partial.exists() else 0
+                    item["received"], item["total"] = start, remote.size
+                    _check_space(target, remote.size, start)
+                    await _hash_file(partial, digest)
+                    if start and start == remote.size:
+                        return _Received(partial, digest.hexdigest(), remote.sha256)
         raise DownloadFailed("Hugging Face redirected too many times.")
 
 
-async def _save(response, file, item):
-    digest = hashlib.sha256()
+class _Remote:
+    """What Hugging Face says about a file, on the way to its content."""
 
+    size = sha256 = version = None
+
+    def read(self, response):
+        self.size = int(response.headers.get("X-Linked-Size", 0)) or self.size
+        etag = response.headers.get("X-Linked-Etag")
+        if etag:
+            match = re.fullmatch(r'"?([0-9a-f]{64})"?', etag)
+            self.sha256 = match and match[1]
+            self.version = hashlib.sha256(etag.encode()).hexdigest()[:16]
+
+
+class _Received(NamedTuple):
+    path: Path
+    sha256: str
+    expected_sha256: str | None
+
+
+def _authorization():
+    # Read each time and never kept, so it can't end up in a log or the database.
+    token = os.environ.get("HF_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _failure(status, at_hugging_face, url):
+    if at_hugging_face and status in (401, 403):
+        repository = HUGGING_FACE + "/".join(urlsplit(url).path.split("/")[:3])
+        if _authorization():
+            advice = "Accept its licence on Hugging Face with the account HF_TOKEN belongs to, and check that the token is valid."
+        else:
+            advice = "Accept its licence on Hugging Face, set HF_TOKEN to an access token of your account, and restart ComfyUI."
+        return DownloadFailed(f"This model needs a Hugging Face account with access. {advice}", repository)
+    # The content's address is only valid for a while, so a refusal there can be temporary.
+    if status in (408, 416, 429) or status >= 500 or not at_hugging_face:
+        return _Temporary(f"The server answered with status {status}.")
+    return DownloadFailed(f"Hugging Face answered with status {status}.")
+
+
+def _partial(target, version=None):
+    """Where an unfinished file is kept. A changed remote file has another version, so it starts again.
+
+    Not a model file name, so it doesn't count as installed.
+    """
+    return target.with_name(f"{target.name}.{version}.partial" if version else f"{target.name}.partial")
+
+
+def _discard_partials(target, keep=None):
+    for path in target.parent.glob(f"{glob.escape(target.name)}.*partial"):
+        if path != keep:
+            try:
+                path.unlink()
+            except OSError as error:  # in use by another program; the next download tries again
+                log.warning("Can't delete %a: %a", str(path), error)
+
+
+def _check_space(target, size, received):
+    free = shutil.disk_usage(target.parent).free
+    needed = (size or 0) - received
+    if needed > free:
+        raise DownloadFailed(f"This file needs {_size(needed)}, but its drive has only {_size(free)} free.")
+
+
+def _size(number):
+    return f"{number / 1e9:.1f} GB" if number >= 1e9 else f"{number / 1e6:.0f} MB"
+
+
+async def _hash_file(path, digest):
+    if not path.exists():
+        return
+    with open(path, "rb") as file:
+        while chunk := await _in_thread(file.read, _CHUNK):
+            await _in_thread(digest.update, chunk)
+
+
+async def _save(response, file, digest, item):
     def write(chunk):
         file.write(chunk)
         digest.update(chunk)
@@ -163,7 +296,6 @@ async def _save(response, file, item):
     async for chunk in response.content.iter_chunked(_CHUNK):
         await _in_thread(write, chunk)
         item["received"] += len(chunk)
-    return digest.hexdigest()
 
 
 async def _in_thread(function, *args):
@@ -191,16 +323,11 @@ def _is_safetensors(path):
     return end == size - 8 - length
 
 
-def _sha256_in(etag):
-    match = re.fullmatch(r'"?([0-9a-f]{64})"?', etag)
-    return match and match[1]
-
-
 def _reason(error):
     if isinstance(error, DownloadFailed):
         return str(error)
-    if isinstance(error, (aiohttp.ClientError, asyncio.TimeoutError)):
-        return "The connection to Hugging Face failed. Try again."
+    if isinstance(error, (aiohttp.ClientError, asyncio.TimeoutError, _Temporary)):
+        return "The connection to Hugging Face failed. Try again to continue where it stopped."
     if isinstance(error, OSError):
         return f"The file could not be saved: {error.strerror or error}."
     return "Something went wrong. ComfyUI's log has the details."

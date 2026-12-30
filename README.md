@@ -23,6 +23,10 @@ git clone https://github.com/MyNewWish/ComfyUI-Workflow-Endpoints.git
 
 Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/workflow-endpoints/` on ComfyUI's address.
 
+## Models that need a Hugging Face account
+
+Accept the model's licence on Hugging Face, create an access token there, and set it as `HF_TOKEN` in the environment ComfyUI starts from. The token is sent only to Hugging Face and is never stored.
+
 ## Call an endpoint
 
 Expose a template on the page, then send its parameters. Any you leave out use the template's own values, except `seed`, which is random.
