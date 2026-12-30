@@ -170,8 +170,8 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 
 - Stored in this repo as data, one JSON file each in `workflow_endpoints/predefined_templates`: title, description, category, source project, licence, credits, model list, mapping (with the task) and graph. Adding a file needs no code change. `workflow_endpoints/predefined.py` describes the format.
 - The server supplies the graph and the checked mapping, so they need no browser conversion, and a graph sent by a caller is refused. Otherwise they behave like library templates.
-- Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, or a local path is left out, and the tests fail. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
-- The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions.
+- Only built-in nodes and Hugging Face `.safetensors` models are allowed. A file that names any other model, a model missing from its list, or a local path is left out, and the tests fail. `real_checks/check_conversion.py` checks the nodes and model folders with a real ComfyUI. A node that ComfyUI doesn't have itself, or that a custom node provides, counts as missing. The card names it, and the template can't be exposed.
+- The version covers the graph and the mapping, so a new description is not an update. On update, the shipped mapping takes the place of suggestions, and parameters, defaults or limits that differ from the user's are listed for review.
 - Library templates whose names start with `predefined_` or `custom_` are left out.
 - Credits and licence texts are in `THIRD_PARTY_NOTICES.md`. A test checks that every template is there.
 - They are ported from the neighbouring projects in issue #15. A workflow that a library template already covers is skipped.

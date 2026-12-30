@@ -212,6 +212,23 @@ class UpdateTest(PredefinedTestCase):
 
         self.assertEqual([p["name"] for p in body["mapping"]["parameters"]], ["steps", "lyrics"])
 
+    async def test_what_changed_in_the_checked_mapping_is_shown(self):
+        """The user may have left things out on purpose, so it is only pointed out."""
+        parameters = self.template["mapping"]["parameters"]
+        parameters[0]["default"] = "a blue fox"
+        parameters[1]["maximum"] = 30
+        blur = {"kind": None, "default": "blurry", "targets": [{"node": "2", "input": "text"}]}
+        parameters.append({**blur, "name": "avoid"})
+        await self.ship()
+
+        _, body = await self.call("POST", f"/admin/endpoints/{NAME}/update/suggestion", {})
+
+        self.assertEqual([p["name"] for p in body["mapping"]["parameters"]], ["prompt", "steps"])
+        self.assertEqual(body["mapping"]["parameters"][1]["maximum"], 50)
+        self.assertEqual([r["param"] for r in body["review"]], ["prompt", "steps", "avoid"])
+        self.assertIn("a blue fox", body["review"][0]["message"])
+        self.assertIn("1 to 30", body["review"][1]["message"])
+
     async def test_a_new_description_is_not_an_update(self):
         self.template["description"] = "Makes a very small image."
         await self.ship()
@@ -253,7 +270,7 @@ class RefusedFileTest(PredefinedTestCase):
             self.assertIn("safetensors", await self.reason(template), change)
 
     async def test_every_model_file_is_in_the_model_list(self):
-        for file in ("b.safetensors", "b.ckpt", "b.PTH", "folder/b.gguf"):
+        for file in ("b.safetensors", "b.ckpt", "b.PTH", "folder/b.gguf", "b.pickle", "b.pth.tar", "embedding:b"):
             template = predefined()
             template["graph"]["9"]["inputs"]["file"] = file
             self.assertIn(file, await self.reason(template))
@@ -262,10 +279,22 @@ class RefusedFileTest(PredefinedTestCase):
         self.assertIn("unused.safetensors", await self.reason(template))
 
     async def test_no_local_paths(self):
-        for path in ("C:\\Users\\x\\a.png", "D:/pictures/a.png", "/home/x/a.png", "/Users/x/a.png", "\\\\server\\a.png"):
+        for path in (
+            "C:\\Users\\x\\a.png", "D:/pictures/a.png", "C://Users/x/a.png", "/home/x/a.png", "/Volumes/x/a.png", "/data/a.png",
+            "\\\\server\\a.png", "file:///home/x/a.png", "%USERPROFILE%/a.png", "~/a.png", "../../x/a.png",
+        ):
             template = predefined()
             template["graph"]["6"]["inputs"]["filename_prefix"] = path
             self.assertIn("path", await self.reason(template), path)
+
+    async def test_the_mapping_fits_the_graph(self):
+        for target in ({"node": "999", "input": "text"}, {"node": "1", "input": "words"}):
+            template = predefined()
+            template["mapping"]["parameters"][0]["targets"] = [target]
+            self.assertIn(f"{target['node']}.{target['input']}", await self.reason(template))
+        template = predefined()
+        template["mapping"]["outputs"] = ["998"]
+        self.assertIn("998", await self.reason(template))
 
     async def test_licence_and_source_are_stated(self):
         for field in ("project", "licence", "credits", "graph", "mapping", "models"):

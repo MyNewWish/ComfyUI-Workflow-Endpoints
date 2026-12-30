@@ -29,8 +29,10 @@ from .requests import GraphNode, Mapping
 
 log = logging.getLogger("workflow_endpoints")
 
-_MODEL_FILE = re.compile(r".+\.(safetensors|sft|ckpt|pt|pt2|pth|bin|gguf|onnx|pkl)", re.I)
-_LOCAL_PATH = re.compile(r"\b[a-z]:[\\/](?!/)|\\\\|(^|[\s\"'])(/home|/Users|/root|/mnt|~)/", re.I)
+_MODEL_FILE = re.compile(r".+\.(safetensors|sft|ckpt|pt|pt2|pth|pth\.tar|bin|gguf|onnx|pkl|pickle|h5|msgpack)", re.I)
+_EMBEDDING = re.compile(r"\bembedding:\S+", re.I)  # a model that a prompt loads
+# Drives, network shares, absolute and parent folders, and folders from the environment.
+_LOCAL_PATH = re.compile(r"""\b[a-z]:[\\/]|\\\\|\bfile:|%\w+%|\$HOME|\.\.[\\/]|(^|[\s"'(])(~|/[\w.-]+)/""", re.I)
 
 _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -128,9 +130,22 @@ def find_faults(name, template):
     values = [value for node in template["graph"].values() for value in _texts(node["inputs"])]
     files = {value for value in values if _MODEL_FILE.fullmatch(value)}
     faults += [f"{file} is not in the model list." for file in sorted(files - listed)]
+    faults += [f"{match[0]} is not in the model list." for value in values for match in _EMBEDDING.finditer(value)]
     faults += [f"No node loads {file}." for file in sorted(listed - files)]
+    faults += _misplaced(template["graph"], template["mapping"])
     faults += [f"{value[:60]} contains a local path." for value in _texts(template) if _LOCAL_PATH.search(value)]
     return faults
+
+
+def _misplaced(graph, mapping):
+    """What the mapping names that isn't in the graph. The rest is checked when ComfyUI's definitions are at hand."""
+    for parameter in mapping["parameters"]:
+        for target in parameter["targets"]:
+            if target["node"] not in graph or target["input"] not in graph[target["node"]]["inputs"]:
+                yield f"{parameter['name']} writes to {target['node']}.{target['input']}, which is not in the graph."
+    for node_id in mapping["outputs"]:
+        if node_id not in graph:
+            yield f"Output {node_id} is not in the graph."
 
 
 def _texts(value):

@@ -16,7 +16,36 @@ def carry_over(old_graph, old_mapping, graph, definitions, checked=None):
     """
     move = _Move(old_graph, old_mapping, graph, definitions, checked)
     mapping = {"task": old_mapping["task"], "parameters": move.parameters(), "outputs": move.outputs()}
-    return mapping, move.review + find_problems(graph, definitions, mapping)
+    differences = _differences(mapping, checked) if checked else []
+    return mapping, move.review + differences + find_problems(graph, definitions, mapping)
+
+
+def _differences(mapping, checked):
+    """What the checked mapping has otherwise. The user may have chosen that, so nothing is changed."""
+    own = {p["kind"] or p["name"]: p for p in mapping["parameters"]}
+    found = []
+    for parameter in checked["parameters"]:
+        mine = own.get(parameter["kind"] or parameter["name"])
+        if not mine:
+            message = "The template offers this too. Add it if callers should set it."
+            found.append({"param": parameter["name"], "message": message})
+            continue
+        if parameter.get("default") != mine.get("default"):
+            message = f"The template's default is {_short(parameter['default'])}. Yours is {_short(mine['default'])}."
+            found.append({"param": mine["name"], "message": message})
+        if _limits(mine) != _limits(parameter):
+            message = f"The template's limits are {_range(parameter)}. Yours are {_range(mine)}."
+            found.append({"param": mine["name"], "message": message})
+    return found
+
+
+def _limits(parameter):
+    return parameter.get("minimum"), parameter.get("maximum")
+
+
+def _range(parameter):
+    lowest, highest = _limits(parameter)
+    return f"{'any' if lowest is None else lowest} to {'any' if highest is None else highest}"
 
 
 class _Move:

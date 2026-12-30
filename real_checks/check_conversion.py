@@ -9,7 +9,8 @@ temporary user, input, output and temp folders, so your own ComfyUI and its data
 aren't touched. Nothing is installed or generated.
 
 It fails if a template can't be converted, or if converting changes anything in
-another ComfyUI tab with unsaved work. It also lists templates that ComfyUI
+another ComfyUI tab with unsaved work, or if a predefined template doesn't fit
+this ComfyUI. It also lists templates that ComfyUI
 can't run and templates without a suggested mapping, which are not failures.
 """
 
@@ -22,6 +23,8 @@ from harness import NODE, REPO, SITE, open_tab, run, show
 sys.path.insert(0, str(REPO))
 
 from workflow_endpoints.catalog import PREDEFINED_PREFIX  # noqa: E402
+from workflow_endpoints.http import PREDEFINED  # noqa: E402
+from workflow_endpoints.mapping import find_problems  # noqa: E402
 from workflow_endpoints.suggestion import suggest  # noqa: E402
 
 STARTED = "window.app?.rootGraph && LiteGraph.registered_node_types.CLIPTextEncode && !document.getElementById('splash-loader')"
@@ -91,11 +94,32 @@ async def check(session, work, templates, options):
     after = await own.run(TAB_STATE)
     changed += [f"{key} after a reload" for key in before if before[key] != after[key]]
 
+    unfit = await unfit_predefined(session, definitions)
+    show("Predefined templates that this ComfyUI can't use", unfit)
     show("Could not be converted", failed)
     show("Changed in the other tab", changed)
     show("Broken templates, which can't be exposed", refused)
     show("No parameters suggested", unmapped)
-    return 1 if failed or changed else 0
+    return 1 if failed or changed or unfit else 0
+
+
+async def unfit_predefined(session, definitions):
+    """Nodes that aren't built in, unknown model folders, and mappings that don't fit the nodes."""
+    async with session.get(f"{NODE}/admin/templates?source=predefined") as response:
+        listed = {t["name"]: t for t in (await response.json())["templates"]}
+    found = []
+    for path in sorted(PREDEFINED.glob("*.json")):
+        template = listed.get(path.stem)
+        if not template:
+            found.append(f"{path.stem}: left out, see ComfyUI's log")
+            continue
+        shipped = json.loads(path.read_text(encoding="utf-8"))
+        problems = [f"no built-in node {name}" for name in template["missing_nodes"]]
+        problems += [f"{m['name']}: {m['problem']}" for m in template["models"] if m["problem"]]
+        if not template["missing_nodes"]:
+            problems += [f"{p['param']}: {p['message']}" for p in find_problems(shipped["graph"], definitions, shipped["mapping"])]
+        found += [f"{path.stem}: {problem}" for problem in problems]
+    return found
 
 
 async def reload(tab):

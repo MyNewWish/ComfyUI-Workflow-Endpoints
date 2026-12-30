@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 
 const NOTES = {
   update_available: "Update available. The template has changed. This endpoint keeps running the old version until you update it.",
-  gone: "ComfyUI no longer has this template. The endpoint still works.",
+  gone: "This template is no longer available. The endpoint still works.",
 };
 
 export async function showExposed() {
