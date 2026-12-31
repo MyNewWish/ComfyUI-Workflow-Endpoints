@@ -36,12 +36,12 @@ PREDEFINED = Path(__file__).parent / "predefined_templates"
 PAGE_ASSETS = {f.name for f in PAGE.iterdir() if f.suffix in (".js", ".css")} - {"isolate.js"}
 
 
-def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDEFINED):
+def add_routes(comfyui_routes, host, hugging_face_address=HUGGING_FACE, predefined=PREDEFINED):
     routes = web.RouteTableDef()  # added to ComfyUI's at the end, behind the API key
     library = LibraryTemplates(host)
     templates = Templates(library, PredefinedTemplates(host, predefined))
     store = Store(host.data_directory())
-    hugging_face = HuggingFace(hugging_face)
+    hugging_face = HuggingFace(hugging_face_address)
     fit = Fit(host, templates, store, hugging_face)
     endpoints = Endpoints(host, templates, store, fit)
     downloads = Downloads(host, hugging_face)
@@ -95,15 +95,15 @@ def add_routes(comfyui_routes, host, hugging_face=HUGGING_FACE, predefined=PREDE
             for t in found
         ]
         categories = list(dict.fromkeys(t["category"] for t in found))
-        filters = [request.query.get(name, "") for name in ("category", "search", "source", "state")]
-        matches = search(found, *filters)
+        filters = {name: request.query.get(name, "") for name in ("category", "source", "state")}
+        matches = search(found, text=request.query.get("search", ""), **filters)
         return web.json_response({"categories": categories, "templates": matches})
 
     @routes.post(PREFIX + "/admin/sizes")
     @reports_errors
-    async def learn_sizes(request):
-        """Asks Hugging Face for sizes that aren't known. Slow, so the page shows the templates first."""
-        return web.json_response(await fit.learn_sizes(await asyncio.to_thread(templates.list)))
+    async def ask_hugging_face(request):
+        """Asks for sizes that aren't known and for licences to accept. Slow, so the page shows the templates first."""
+        return web.json_response(await fit.ask_hugging_face(await asyncio.to_thread(templates.list)))
 
     @routes.put(PREFIX + "/admin/templates/{name}/override")
     @reports_errors

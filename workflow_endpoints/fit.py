@@ -43,25 +43,30 @@ class Fit:
             t["name"]: self._describe(t, machine, sizes, t["name"] in allowed, runs.get(t["name"])) for t in templates
         }
 
-    async def learn_sizes(self, templates):
-        """Ask Hugging Face for the sizes of missing models that aren't known yet. Returns how many it found, and how many need a licence."""
+    async def ask_hugging_face(self, templates):
+        """Ask for the sizes of missing models that aren't known yet, and for access to their repositories.
+
+        Returns how many new sizes there are, and how many repositories need a licence.
+        """
         async with self._looking_up:
             known = await asyncio.to_thread(self._store.sizes)
-            wanted = {
+            links = {
                 url: None
                 for t in templates
                 for (directory, name), url in self._templates.model_links(t["name"]).items()
                 for m in t["models"]
-                if (m["directory"], m["name"]) == (directory, name) and not m["installed"] and not m["problem"] and url not in known
+                if (m["directory"], m["name"]) == (directory, name) and not m["installed"] and not m["problem"]
             }
-            found = await look_up_sizes(self._hugging_face, list(wanted)) if wanted else {}
+            wanted = dict.fromkeys([url for url in links if url not in known] + self._hugging_face.unsure_about(links))
+            sizes = await look_up_sizes(self._hugging_face, list(wanted)) if wanted else {}
+            found = {url: size for url, size in sizes.items() if url not in known}
             if found:
                 await asyncio.to_thread(self._store.save_sizes, found)
-            return {"found": len(found), "locked": len(self._hugging_face.locked(wanted))}
+            return {"found": len(found), "locked": len(self._hugging_face.licence_pages(links))}
 
     async def check(self, template):
         """Refuses a template that is too large for the machine, unless the user has allowed it."""
-        await self.learn_sizes([template])
+        await self.ask_hugging_face([template])
         fit = (await asyncio.to_thread(self.describe, [template]))[template["name"]]
         if fit["level"] == "blocked" and not fit["overridden"]:
             advice = "If you think it will work, allow it on the Templates tab."

@@ -4,7 +4,7 @@ import json
 import math
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError, model_serializer
 
 from .errors import Refused
 
@@ -46,6 +46,14 @@ class Parameter(BaseModel):
     step: StrictInt | None = None
     hidden: bool = False
     targets: list[Target]
+
+    @model_serializer(mode="wrap")
+    def _keep_step_only_if_given(self, dump):
+        """No step at all means that nobody chose one, so an update may add it. None means that the user removed it."""
+        found = dump(self)
+        if "step" not in self.model_fields_set:
+            del found["step"]
+        return found
 
 
 class Mapping(BaseModel):

@@ -11,11 +11,11 @@ A mapping is a dict:
 A parameter's kind says what it means: one of PARAMETERS, or None for a setting
 that only this template has. Callers see the name, which the user can change. A
 hidden parameter always has its default. A suggestion can leave out minimum,
-maximum, step and hidden; a saved mapping has them all, except that those from
-before there were steps have none.
+maximum and hidden; a saved mapping has them all.
 
 A whole number with a step takes only multiples of it. They count from 0, not
-from the minimum.
+from the minimum. The step is left out if nobody chose one, and None if the user
+removed the one that was suggested.
 
 A target is {node, input, convert}. Convert is left out unless a number is
 written to an input that takes integers:
@@ -322,9 +322,10 @@ def value_problem(parameter, value):
 def _nearest_multiples(parameter, value):
     """The allowed values just below and above, as far as the limits have room for them."""
     step, lowest, highest = parameter["step"], parameter.get("minimum"), parameter.get("maximum")
+    if lowest is None and parameter["kind"]:
+        lowest = 1  # no shared whole number makes sense at 0, even if nobody set a limit
     below = value // step * step
-    lowest = 1 if lowest is None else lowest
-    return [n for n in (below, below + step) if n >= lowest and (highest is None or n <= highest)]
+    return [n for n in (below, below + step) if (lowest is None or n >= lowest) and (highest is None or n <= highest)]
 
 
 def public_parameters(mapping):

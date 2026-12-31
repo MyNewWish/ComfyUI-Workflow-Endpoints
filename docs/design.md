@@ -194,7 +194,7 @@ An exposed graph is frozen. When the installed template changes, the UI shows "U
 - An endpoint accepts only the parameters it supports. Unknown parameters return an error rather than being ignored.
 - `duration` is converted to the frame count the model accepts.
 - A whole number can have a step, and then takes only multiples of it. Steps count from 0, not from the lowest value, so "a multiple of 16" says it all and OpenAPI has a word for it. A value off the step is refused before the job starts, and the error names the nearest allowed ones.
-- A suggested width or height takes the step of every node input it reaches, directly or through a number node. It gets none if the template's own value breaks it, or if a calculation hides the node. The user can change or clear it.
+- A suggested width or height takes the step of every node input it reaches, directly or through a number node. It gets none if the template's own value breaks it, or if another node between them hides it. That is so for `predefined_ltx2_5_transition` and other LTX templates, which resize pictures to the size and round it down themselves. Their own height of 720 is not a multiple of 32 either. The user can change or clear it.
 - A renamed parameter keeps its shared meaning, so a renamed `seed` is still random when left out.
 - A hidden parameter always uses its default. Callers can't set it and don't see it.
 - If `seed` is left out, a random one is used and recorded.

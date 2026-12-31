@@ -240,12 +240,30 @@ class UpdateTest(PredefinedTestCase):
             [[mapping]] = db.execute("SELECT mapping FROM endpoints").fetchall()
             mapping = json.loads(mapping)
             for parameter in mapping["parameters"]:
-                del parameter["step"]
+                parameter.pop("step", None)
             db.execute("UPDATE endpoints SET mapping = ?, template_version = ?", (json.dumps(mapping), VERSION_BEFORE_STEPS))
         self.client = await self.restarted()
 
         self.assertEqual((await self.endpoint())["template_state"], "current")
         self.assertEqual((await self.graph_of_a_run(steps=7))["4"]["inputs"]["steps"], 7)
+
+    async def test_editing_does_not_count_as_removing_a_step(self):
+        """The page sends the mapping back as it got it, so no step means that none was ever chosen."""
+        self.template["graph"]["3"]["class_type"] = "MadeUpTiles"
+        width = {"name": "width", "kind": "width", "default": 640, "targets": [{"node": "3", "input": "width"}]}
+        self.template["mapping"]["parameters"].append(width)
+        await self.ship()
+        await self.call("DELETE", f"/admin/endpoints/{NAME}")
+        await self.expose()
+        _, body = await self.call("GET", f"/admin/endpoints/{NAME}")
+        body["mapping"]["parameters"][1]["name"] = "effort"
+        self.assertEqual((await self.call("PUT", f"/admin/endpoints/{NAME}", {"mapping": body["mapping"]}))[0], 200)
+        width["step"] = 16
+        await self.ship()
+
+        _, body = await self.call("POST", f"/admin/endpoints/{NAME}/update/suggestion", {})
+
+        self.assertEqual(body["mapping"]["parameters"][2]["step"], 16)
 
     async def test_a_new_step_in_the_checked_mapping_is_taken_over(self):
         self.template["mapping"]["parameters"][1]["step"] = 5

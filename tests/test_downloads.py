@@ -44,7 +44,7 @@ class FakeHuggingFace:
         self.gated = {}  # name: token that opens it
         self.accounts = {}  # token: name of the account
         hub, cdn = web.Application(), web.Application()
-        hub.router.add_get("/maker/repo/resolve/main/{name}", self._redirect)
+        hub.router.add_get("/maker/{repo}/resolve/main/{name}", self._redirect)
         hub.router.add_get("/api/whoami-v2", self._whoami)
         cdn.router.add_get("/cdn/{name}", self._file)
         self.server = TestServer(hub)
@@ -489,7 +489,7 @@ class DownloadsTest(RouteTestCase):
         self.remote.gated = {"a.safetensors": "hf_good"}
         self.remote.accounts = {"hf_good": "ada"}
         self.add("gated", model("a.safetensors"))
-        self.add("open", model("b.safetensors"))
+        self.add("open", model("b.safetensors", url="https://huggingface.co/maker/free/resolve/main/b.safetensors"))
 
         async def pages():
             counts = await (await self.client.post(f"{ADMIN}/sizes")).json()
@@ -499,6 +499,8 @@ class DownloadsTest(RouteTestCase):
         self.assertEqual(await pages(), ({"found": 1, "locked": 1}, {"gated": ["https://huggingface.co/maker/repo"], "open": []}))
         await self.token("hf_good")
         self.assertEqual(await pages(), ({"found": 1, "locked": 0}, {"gated": [], "open": []}))
+        await self.token(None)  # the size is known by now, but the access is gone
+        self.assertEqual(await pages(), ({"found": 0, "locked": 1}, {"gated": ["https://huggingface.co/maker/repo"], "open": []}))
 
     async def test_only_safetensors_from_hugging_face_are_offered(self):
         cases = {

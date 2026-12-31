@@ -480,6 +480,9 @@ class ValueProblemTest(unittest.TestCase):
             self.assertEqual(value_problem(parameter, value), problem, value)
         self.assertEqual(value_problem({**parameter, "minimum": 1, "maximum": 10}, 5), "must be a multiple of 16")
         self.assertEqual(value_problem({**parameter, "minimum": None}, 5), "must be a multiple of 16, such as 16")
+        own = {"type": "integer", "kind": None, "step": 8}  # may well be 0 or less
+        self.assertEqual(value_problem(own, 3), "must be a multiple of 8, such as 0 or 8")
+        self.assertEqual(value_problem(own, -5), "must be a multiple of 8, such as -8 or 0")
 
     def test_numbers_too_large_to_calculate_with(self):
         for kind in ("duration", "fps", "cfg", None):

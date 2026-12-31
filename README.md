@@ -30,9 +30,11 @@ Restart ComfyUI and click **Endpoints** in its top bar. The page is also at `/wo
 3. Click **Expose**. The page suggests what callers can set and which result they get. Check it, then confirm.
 4. Click **Test** to try it on the page, or [call it](#call-an-endpoint) from your own program.
 
+Filter the list by category, source or status, such as only the templates that are ready.
+
 ### Predefined templates
 
-Templates whose names start with `predefined_` ship with this node, for workflows that the listed library templates don't cover. Choose **Predefined** under **Source** to see them. **Status** shows only templates that are ready, partly installed or not installed. Their mapping is already checked, so exposing one only needs your confirmation. Each card shows its licence and credits, which are also in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Templates whose names start with `predefined_` ship with this node, for workflows that the listed library templates don't cover. Choose **Predefined** under **Source** to see them. Their mapping is already checked, so exposing one only needs your confirmation. Each card shows its licence and credits, which are also in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Will it run on your GPU?
 

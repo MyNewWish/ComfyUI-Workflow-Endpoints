@@ -218,7 +218,6 @@ class Downloads:
                         return _Received(partial, digest.hexdigest(), remote.sha256)
         raise DownloadFailed("Hugging Face redirected too many times.")
 
-
     def _failure(self, status, at_hugging_face, url):
         if at_hugging_face and status in (401, 403):
             if self._hugging_face.headers():

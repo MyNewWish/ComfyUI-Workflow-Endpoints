@@ -89,7 +89,7 @@ function parameterRow(parameter) {
   const isNumber = type === "integer" || type === "number";
   for (const limit of ["minimum", "maximum", "step"]) {
     const input = find(`.${limit}`);
-    const applies = limit === "step" ? type === "integer" && parameter.kind !== "seed" : isNumber || (isFile && limit === "minimum");
+    const applies = limit === "step" ? canHaveStep(parameter) : isNumber || (isFile && limit === "minimum");
     input.closest("label").hidden = !applies;
     input.value = parameter[limit] ?? "";
     input.addEventListener("input", () => (parameter[limit] = readValue(input)));
@@ -100,6 +100,7 @@ function parameterRow(parameter) {
   find(".add-target").hidden = !unused.length || kindOf(parameter)?.list === false;
   find(".add-target").addEventListener("click", () => {
     parameter.targets.push(targetFor(unused[0], parameter));
+    suitStep(parameter, unused[0]);
     drawParameters();
   });
   find(".remove").setAttribute("aria-label", `Remove ${parameter.name}`);
@@ -121,6 +122,7 @@ function targetRow(parameter, index) {
     const input = inputs[select.selectedIndex];
     parameter.targets[index] = targetFor(input, parameter);
     if (index === 0 && typeOf(parameter) !== "file") takeValue(parameter, input);
+    else suitStep(parameter, input);
     drawParameters();
   });
 
@@ -214,7 +216,20 @@ function targetFor(input, parameter) {
 /** Starts from the template's own value, and from the step its node needs. */
 function takeValue(parameter, input) {
   parameter.default = currentValue(parameter.targets[0], input);
-  parameter.step = typeOf(parameter) === "integer" && parameter.kind !== "seed" ? (input.step ?? null) : null;
+  parameter.step = null;
+  suitStep(parameter, input);
+}
+
+/** Makes the step suit another input too. */
+function suitStep(parameter, input) {
+  if (!canHaveStep(parameter) || !input.step) return;
+  let step = input.step;
+  while (step % (parameter.step ?? 1)) step += input.step;
+  parameter.step = step;
+}
+
+function canHaveStep(parameter) {
+  return typeOf(parameter) === "integer" && parameter.kind !== "seed";
 }
 
 function currentValue(target, input) {

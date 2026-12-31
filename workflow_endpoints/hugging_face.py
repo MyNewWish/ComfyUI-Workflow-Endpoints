@@ -27,27 +27,35 @@ class HuggingFace:
     No token is ever sent back to the page, logged or saved.
     """
 
-    def __init__(self, address=HUGGING_FACE):
+    def __init__(self, address):
         self.address = URL(address)
         self._pasted = None
-        self._locked = set()  # links that Hugging Face refused, because the licence isn't accepted
+        self._forget_access()
 
     def headers(self):
         """What to send to Hugging Face, and to no other host."""
         return _headers(self._pasted or _from_environment())
 
     def note_answer(self, link, response):
-        """Remember from an answer whether a file still needs its licence to be accepted."""
+        """Remember from an answer whether the licence of a file's repository still has to be accepted."""
+        page = repository_page(link)
         if response.status in (401, 403) and response.headers.get("X-Error-Code") == "GatedRepo":
-            self._locked.add(link)
-        else:
-            self._locked.discard(link)
+            self._locked.add(page)
+        elif response.status < 400:
+            self._locked.discard(page)
+            self._open.add(page)
 
-    def locked(self, links):
-        return [link for link in links if link in self._locked]
+    def unsure_about(self, links):
+        """One link of each repository that this token isn't known to open."""
+        by_page = {repository_page(link): link for link in links}
+        return [link for page, link in by_page.items() if page not in self._open]
 
     def licence_pages(self, links):
-        return list(dict.fromkeys(repository_page(link) for link in self.locked(links)))
+        return [page for page in dict.fromkeys(map(repository_page, links)) if page in self._locked]
+
+    def _forget_access(self):
+        """What one token opens says nothing about another."""
+        self._locked, self._open = set(), set()  # pages of repositories
 
     def add_routes(self, routes):
         @routes.get(PREFIX + "/admin/token")
@@ -69,6 +77,7 @@ class HuggingFace:
     async def _change(self, token):
         if token is None:
             self._pasted = None
+            self._forget_access()
             return await self._describe()
         token = token.strip()
         if not re.fullmatch(r"[!-~]{1,500}", token):
@@ -77,6 +86,7 @@ class HuggingFace:
         if state == "rejected":
             raise Refused(400, "token_rejected", "Hugging Face doesn't accept this token. Copy it again, or create a new one.", "token")
         self._pasted = token
+        self._forget_access()
         return self._description(state, account)
 
     def _description(self, state, account):

@@ -152,7 +152,7 @@ class _Move:
             self._flag(parameter["name"], message)
 
     def _follow_step(self, parameter):
-        """A step that was the template's own stays the template's own. Mappings from before there were steps had no choice."""
+        """A step that was the template's own stays the template's own."""
         before, now = _step(self._before, parameter["kind"]), _step(self._now, parameter["kind"])
         mine = parameter.get("step")
         if now == mine or parameter.get("step", before) != before:
